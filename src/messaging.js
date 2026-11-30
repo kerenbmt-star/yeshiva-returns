@@ -334,4 +334,4 @@ function warmupSamples(name) {
   if (pm) { add('תוקף אמצעי תשלום', [ev(pm, { amount: 0, expiry: '12/26' })]); add('אין אמצעי תשלום', [ev(pm, { amount: 0 })]); }
   return out;
 }
-module.exports = { warmupSamples, routingTarget, DEFAULTS, SOURCE_DEFAULTS, setting, sourceConfig, buildMessage, buildMenu, mainMenu, queueMessage, queueManual, openEvents, fill, toParts, phoneOf };
+module.exports = { cacheSegments, warmupSamples, routingTarget, DEFAULTS, SOURCE_DEFAULTS, setting, sourceConfig, buildMessage, buildMenu, mainMenu, queueMessage, queueManual, openEvents, fill, toParts, phoneOf };

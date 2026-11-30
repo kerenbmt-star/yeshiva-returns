@@ -802,7 +802,7 @@ async function renderSettings() {
       <div class="notice info">את כל מה שנאמר בטלפון (נוסחי ההודעות, התפריט, הפתיח) עורכים ב<a href="#/settings/voice"><b>🗣️ ניהול הודעות קוליות</b></a>.</div>
       <div class="grid2">
         ${inp('ivr_message_digit', 'הקשה להשארת הודעה', 'text', 'maxlength="1"')}
-        ${sel('tts_rate', 'מהירות ההקראה בטלפון', [['0', 'רגילה (מומלץ)'], ['2', 'קצת מהירה'], ['3', 'מהירה'], ['5', 'מהירה מאוד'], ['7', 'הכי מהירה'], ['-2', 'איטית']])}
+        ${sel('tts_rate', 'מהירות ההקראה בטלפון', [['-1', 'רגועה – קצת לאט'], ['0', 'רגילה (מומלץ)'], ['2', 'קצת מהירה'], ['3', 'מהירה'], ['5', 'מהירה מאוד'], ['7', 'הכי מהירה'], ['-2', 'איטית']])}
         <div class="notice info" style="margin:6px 0 10px"><strong>הקלטה מוכנה (מומלץ):</strong> עם מפתח של גוגל, ההודעה מוקלטת מראש ומתחילה <b>מיד כשעונים, ברצף</b>, בקול טבעי יותר.</div>
         <div class="grid2">${inp('google_tts_key', 'מפתח של Google (Text-to-Speech)', 'password', 'autocomplete="new-password"')}
         ${sel('google_tts_voice', 'קול ההקלטה המוכנה', [['he-IL-Wavenet-D', 'קול גבר 1 (מומלץ)'], ['he-IL-Wavenet-B', 'קול גבר 2'], ['he-IL-Standard-D', 'קול גבר 3 (בסיסי)'], ['he-IL-Standard-B', 'קול גבר 4 (בסיסי)']])}</div>
@@ -1106,7 +1106,7 @@ async function renderVoiceManager() {
       ${it.multi ? `<textarea id="vm_${it.key}" rows="3">${esc(val)}</textarea>` : `<input type="text" id="vm_${it.key}" value="${esc(val)}">`}
       ${it.note ? `<div class="small muted">${esc(it.note)}</div>` : ''}
       <div class="vm-prev"><div><span class="vm-prev-l">🔊 כך זה יישמע:</span> <span class="vm-prev-t">…</span></div>
-        <div class="vm-play"><button type="button" class="btn sm vm-say" title="השמעה בקול של המחשב – מיד ובחינם (הקול שונה מימות)">▶ השמעה במחשב</button><button type="button" class="btn sm vm-call" title="שיחה לטלפון שלך בקול האמיתי של ימות המשיח">📞 לשמוע בטלפון</button></div></div>
+        <div class="vm-play"><button type="button" class="btn sm vm-call" title="שיחה לטלפון שלך בקול האמיתי של ימות המשיח">📞 לשמוע בטלפון (צינתוק)</button></div></div>
     </div>`;
   const body = src
     ? `<div class="card"><h2>${esc(src.name)} – נוסחים מיוחדים למוסד</h2>
@@ -1156,16 +1156,6 @@ async function renderVoiceManager() {
       el.value = el.value.slice(0, p0) + ins + el.value.slice(p1); el.focus(); el.selectionStart = el.selectionEnd = p0 + ins.length; preview(box);
     }));
     const rs = box.querySelector('.vm-reset'); if (rs) rs.onclick = () => { el.value = d.defaults[box.dataset.key] || ''; preview(box); };
-    // השמעה במחשב (קול הדפדפן בעברית)
-    box.querySelector('.vm-say').onclick = () => {
-      const t = box.querySelector('.vm-prev-t').textContent.trim();
-      if (!t || !('speechSynthesis' in window)) { toast('הדפדפן הזה לא יודע להשמיע. נסו "לשמוע בטלפון".', true); return; }
-      speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(t); u.lang = 'he-IL'; u.rate = 0.95;
-      const v = speechSynthesis.getVoices().find((x) => /^he|iw/i.test(x.lang)); if (v) u.voice = v;
-      else toast('אין במחשב הזה קול בעברית – ייתכן שההשמעה לא תישמע טוב. "לשמוע בטלפון" משמיע בקול האמיתי.', true);
-      speechSynthesis.speak(u);
-    };
     // לשמוע בטלפון – בקול האמיתי של ימות
     box.querySelector('.vm-call').onclick = async (ev) => {
       const t = box.querySelector('.vm-prev-t').textContent.trim(); if (!t) return;

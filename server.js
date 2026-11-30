@@ -817,7 +817,8 @@ app.post('/api/voice-texts/call', auth.requireAdmin, (req, res) => {
   const text = String(b.text || '').trim().slice(0, 1500);
   if (!text) return bad(res, 'אין מה להשמיע');
   const cal = require('./src/calendar').status(); if (cal.blocked) return bad(res, `עכשיו ${cal.reason} – לא מתקשרים.`);
-  const parts = MSG.toParts(text);
+  // אותה חלוקה לחלקים כמו בשיחה אמיתית – כך שומעים בדיוק מה שאנשים ישמעו, וגם מחממים את אותם חלקים
+  const parts = MSG.cacheSegments(MSG.toParts(text), [String(b.name || 'ישראל ישראלי')]);
   const w = warmupCase(); const ts = now();
   const id = db.prepare(`INSERT INTO voice_calls (case_id, contact_id, phone, message_text, parts_json, event_ids, case_ids, menu_json, trigger, status, created_by, created_at, updated_at)
     VALUES (?,?,?,?,?, '[]', '[]', '[]', 'warmup', 'queued', ?, ?, ?)`).run(w.caseId, w.contactId, phone, `[השמעת נוסח] ${text}`, JSON.stringify(parts), req.user.id, ts, ts).lastInsertRowid;
