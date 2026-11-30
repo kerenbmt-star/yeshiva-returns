@@ -157,6 +157,8 @@ async function processYemot() {
   if (yemotBusy) return { processed: 0, skipped: 'busy' };
   const yemot = require('./yemot');
   if (!inSendWindow()) return { processed: 0, skipped: 'outside_hours' };
+  // שיחת חימום שלא יצאה תוך 10 דקות כבר לא רלוונטית – מבטלים (שלא יגיעו כמה צינתוקים מיותרים)
+  db.prepare("UPDATE voice_calls SET status='cancelled', error='שיחת החימום לא יצאה בזמן', updated_at=? WHERE trigger='warmup' AND status='queued' AND julianday('now','localtime') - julianday(created_at) > 0.007").run(now());
   const rows = db.prepare("SELECT * FROM voice_calls WHERE status = 'queued' AND (scheduled_for IS NULL OR scheduled_for <= date('now','localtime')) ORDER BY id LIMIT 300").all();
   if (!rows.length) return { processed: 0 };
   // הודעה על החזרה – רק אם עדיין יש הוראה פתוחה (מי שהסדיר לא יקבל שיחה)
@@ -177,7 +179,7 @@ async function processYemot() {
     if (!stillRelevant(v)) { db.prepare("UPDATE voice_calls SET status='cancelled', error='הטיפול הושלם לפני השליחה', updated_at=? WHERE id=?").run(now(), v.id); continue; }
     const ph = yemot.normPhone(v.phone);
     // שיחה אחת בכל פעם לכל מספר (שהתפריט יזהה את ההודעה הנכונה)
-    if (seen.has(ph) || db.prepare("SELECT 1 FROM voice_calls WHERE replace(replace(phone,'-',''),' ','') = ? AND status IN ('sent','sending') AND julianday('now','localtime') - julianday(updated_at) < 0.03").get(ph)) continue;
+    if (seen.has(ph) || db.prepare("SELECT 1 FROM voice_calls WHERE replace(replace(phone,'-',''),' ','') = ? AND status IN ('sent','sending') AND julianday('now','localtime') - julianday(updated_at) < 0.004").get(ph)) continue;
     seen.add(ph); live.push(v);
   }
   if (!live.length) {
