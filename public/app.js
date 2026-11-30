@@ -802,7 +802,6 @@ async function renderSettings() {
       <div class="notice info">את כל מה שנאמר בטלפון (נוסחי ההודעות, התפריט, הפתיח) עורכים ב<a href="#/settings/voice"><b>🗣️ ניהול הודעות קוליות</b></a>.</div>
       <div class="grid2">
         ${inp('ivr_message_digit', 'הקשה להשארת הודעה', 'text', 'maxlength="1"')}
-        ${sel('part_pause', 'רווח בין משפטים בהודעה', [['', 'בלי רווח נוסף (רגיל)'], ['s', 'רווח קצר (כחצי שנייה)'], ['m', 'רווח בינוני (כשנייה)'], ['l', 'רווח ארוך (שנייה וחצי)']])}
         ${sel('tts_rate', 'מהירות ההקראה בטלפון', [['-1', 'רגועה – קצת לאט'], ['0', 'רגילה (מומלץ)'], ['2', 'קצת מהירה'], ['3', 'מהירה'], ['5', 'מהירה מאוד'], ['7', 'הכי מהירה'], ['-2', 'איטית']])}
         <div class="notice info" style="margin:6px 0 10px"><strong>הקלטה מוכנה (מומלץ):</strong> עם מפתח של גוגל, ההודעה מוקלטת מראש ומתחילה <b>מיד כשעונים, ברצף</b>, בקול טבעי יותר.</div>
         <div class="grid2">${inp('google_tts_key', 'מפתח של Google (Text-to-Speech)', 'password', 'autocomplete="new-password"')}
@@ -1052,7 +1051,7 @@ function settingsFrame(active, inner) {
 // ---------- ניהול הודעות קוליות: כל נוסח במקום אחד, מסודר לפי סוג ----------
 const PH = {
   'שם': 'שם האדם', 'מוסד': 'שם המוסד', 'סכום': 'הסכום בשקלים', 'סעיף': 'סעיף החיוב', 'סיבה': 'סיבת ההחזרה', 'מספר': 'כמה הוראות (שתי / שלוש…)',
-  'פירוט': 'רשימת כל ההוראות, שורה לכל סעיף', 'תוקף': 'חודש ושנה של פקיעת התוקף', 'הקשה': 'הספרה שמקישים', 'נושא': 'נושא ההודעה', 'כל אחת': '"של 270 שקלים כל אחת" כשהסכומים שווים',
+  'פירוט': 'רשימת כל ההוראות, שורה לכל סעיף', 'תוקף': 'חודש ושנה של פקיעת התוקף', 'הקשה': 'הספרה שמקישים', 'נושא': 'נושא ההודעה', 'כל אחת': '"של 270 שקלים כל אחת" כשהסכומים שווים', 'הפסקה': 'שקט של כשנייה במקום הזה',
 };
 const VOICE_GROUPS = [
   { title: '📞 הודעת החזרה', desc: 'ההודעה העיקרית – כשהוראת קבע חזרה.', items: [
@@ -1103,7 +1102,7 @@ async function renderVoiceManager() {
   const src = d.sources.find((x) => String(x.id) === String(scope));
   const field = (it, val, def) => `<div class="vm-item" data-key="${it.key}">
       <div class="vm-head"><label for="vm_${it.key}">${esc(it.label)}</label>${def != null ? `<button type="button" class="btn sm vm-reset" title="החזרה לנוסח המקורי">↺ נוסח מקורי</button>` : ''}</div>
-      ${it.ph.length ? `<div class="vm-chips">${it.ph.map((p) => `<button type="button" class="vm-chip" data-ins="[${p}]" title="${esc(PH[p] || '')}">[${p}] <span>${esc(PH[p] || '')}</span></button>`).join('')}</div>` : ''}
+      <div class="vm-chips">${[...it.ph, 'הפסקה'].map((p) => `<button type="button" class="vm-chip ${p === 'הפסקה' ? 'vm-chip-pause' : ''}" data-ins="${p === 'הפסקה' ? ' [הפסקה] ' : `[${p}]`}" title="${esc(PH[p] || '')}">${p === 'הפסקה' ? '⏸ ' : ''}[${p}] <span>${esc(PH[p] || '')}</span></button>`).join('')}</div>
       ${it.multi ? `<textarea id="vm_${it.key}" rows="3">${esc(val)}</textarea>` : `<input type="text" id="vm_${it.key}" value="${esc(val)}">`}
       ${it.note ? `<div class="small muted">${esc(it.note)}</div>` : ''}
       <div class="vm-prev"><div><span class="vm-prev-l">🔊 כך זה יישמע:</span> <span class="vm-prev-t">…</span></div>
@@ -1125,7 +1124,8 @@ async function renderVoiceManager() {
           <li><b>אפשר לשנות:</b> כל מילה בכל הודעה, הפתיח, משפט הבקשה, התפריט, ונוסח מיוחד לכל מוסד.</li>
           <li><b>המערכת ממלאת לבד</b> את מה שבתוך [סוגריים] – לוחצים על הכפתור כדי להכניס אותו במקום שבו עומד הסמן. חלק שאין לו ערך (למשל אין סיבה) יורד מהמשפט לבד.</li>
           <li><b>המערכת מוסיפה לבד:</b> את התפריט בסוף ההודעה (1 להשארת הודעה, 2 למשרד), ואת הפתיח של המוסד אם הוגדר.</li>
-          <li><b>לא משתנה:</b> השם והסכומים תמיד נלקחים מהתיק; ההפסקות בין חלקים נקבעות אוטומטית; שבת וחג נשמרים תמיד.</li>
+          <li><b>הפסקה:</b> כותבים <b>[הפסקה]</b> (או לוחצים על הכפתור ⏸) בכל מקום בנוסח – ושם יהיה שקט של כשנייה.</li>
+          <li><b>לא משתנה:</b> השם והסכומים תמיד נלקחים מהתיק; שבת וחג נשמרים תמיד.</li>
           <li><b>אחרי שינוי נוסח</b> – לפני השליחה הבאה המערכת תציע שיחת חימום, כדי שהנוסח החדש יתחיל מיד.</li>
         </ul></details>
     </div>
@@ -1143,7 +1143,7 @@ async function renderVoiceManager() {
       if (!text) { out.textContent = src ? '(ריק – משתמש בנוסח הכללי)' : '(ריק)'; return; }
       try {
         const r = await api('POST', '/api/voice-texts/preview', { key, text, source_id: src ? src.id : null });
-        out.innerHTML = `${r.before.length ? `<span class="muted">${esc(r.before.join(' '))} </span>` : ''}${esc(r.text)}${r.after.length ? ` <span class="muted">${esc(r.after.join(' '))}</span>` : ''}`;
+        out.innerHTML = `${r.before.length ? `<span class="muted">${esc(r.before.join(' '))} </span>` : ''}${esc(r.text).replace(/⏸/g, '<span class="vm-pause">⏸ הפסקה</span>')}${r.after.length ? ` <span class="muted">${esc(r.after.join(' '))}</span>` : ''}`;
       } catch (_) { out.textContent = ''; }
     }, 350);
   };

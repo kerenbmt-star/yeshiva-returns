@@ -250,3 +250,5 @@ main:has(.case-layout) { max-width: 1700px; }
 .nav a { padding: 8px 11px; }
 
 .vm-prev { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap; } .vm-prev > div:first-child { flex:1; min-width:240px; } .vm-play { display:flex; gap:6px; flex-wrap:wrap; }
+
+.vm-chip-pause { border-color:#9a6100; background:#fff4dc; color:#9a6100; } .vm-pause { display:inline-block; background:#fff4dc; color:#9a6100; border-radius:6px; padding:0 6px; font-size:12.5px; margin:0 2px; }

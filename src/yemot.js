@@ -153,7 +153,7 @@ const normPhone = (p) => String(p || '').replace(/\D/g, '').replace(/^972/, '0')
 // טקסט להקראה: מסירים תווים שמשבשים את פקודות ימות
 const tts = (s) => 't-' + String(s || '').replace(/["'״׳]/g, '').replace(/[=&.,\-:]/g, ' ').replace(/\s+/g, ' ').trim();
 // כל קטע נשלח בנפרד – קטעים קבועים נשמרים אצל ימות ומתחילים מיד בפעם הבאה
-const ttsList = (...parts) => parts.filter(Boolean).map(tts).join('.');
+const ttsList = (...parts) => parts.filter(Boolean).map((p) => (p === '⏸' ? 'f-sil_m' : tts(p))).join('.');
 const M = () => require('./messaging');
 // רווח בין משפטים (הגדרה): קובץ שקט קצר שמועלה לשלוחה פעם אחת ומושמע בין המשפטים
 const PAUSES = { s: 0.4, m: 0.8, l: 1.3 };
@@ -165,11 +165,11 @@ function silenceWav(sec) {
   return buf;
 }
 async function ensureSilence() {
-  const k = pauseKind(); if (!k || getSetting('sil_uploaded_' + k) === '1' || !configured()) return;
+  const k = 'm'; if (getSetting('sil_uploaded_' + k) === '1' || !configured()) return;
   try { await uploadAudio('sil_' + k, silenceWav(PAUSES[k])); setSetting('sil_uploaded_' + k, '1'); } catch (e) { console.error('[yemot] silence upload failed', e.message); }
 }
 // רשימת הקראה של ההודעה – עם רווח בין משפטים אם הוגדר
-const msgList = (...parts) => { const k = pauseKind(); const ps = parts.filter(Boolean).map(tts); return k && getSetting('sil_uploaded_' + k) === '1' ? ps.join(`.f-sil_${k}.`) : ps.join('.'); };
+const msgList = (...parts) => ttsList(...parts);
 const readVarList = (name, digits, list) => `read=${list}=${name},no,1,1,7,No,yes,no,,${digits.join('.')},2,,,,no`;
 const readVar = (name, digits, parts) => `read=${ttsList(...parts)}=${name},no,1,1,7,No,yes,no,,${digits.join('.')},2,,,,no`;
 
@@ -334,7 +334,7 @@ async function prepareAudio(v) {
 const warmKey = (t) => require('crypto').createHash('sha1').update(tts(t)).digest('hex');
 function markWarm(parts) { const st = db.prepare('INSERT OR IGNORE INTO tts_warm (hash, text) VALUES (?, ?)'); for (const p of (parts || []).filter(Boolean)) st.run(warmKey(p), String(p).slice(0, 300)); }
 // חלקים קבועים (לא שם ולא סכום) שימות עוד לא הקריאו אף פעם
-const isVariable = (p, i) => i === 0 || /\d/.test(String(p));
+const isVariable = (p, i) => i === 0 || p === '⏸' || /\d/.test(String(p));
 function coldParts(parts) { const q = db.prepare('SELECT 1 FROM tts_warm WHERE hash = ?'); return (parts || []).filter((p, i) => p && !isVariable(p, i) && !q.get(warmKey(p))); }
 // כמה דקות אחרי שיחה יוצאת, מי שמתקשר מאותו מספר נחשב "אותה שיחה" (ישמע את אותה הודעה). אחר כך – ההודעה המאוחדת המלאה
 const callbackWindowDays = () => { const m = +(getSetting('callback_same_minutes') || 5); return Math.max(2, Math.min(120, Number.isFinite(m) ? m : 5)) / 1440; };

@@ -70,10 +70,11 @@ function fill(tpl, vars) {
   if (!vars.reason) t = t.replace(/[,.\s]*סיבת ההחזרה:?\s*\[סיבה\]\.?/g, '.').replace(/[,\s]*סיבה:?\s*\[סיבה\]/g, '').replace(/\[סיבה\]/g, '');
   return t.replace(/\[שם\]/g, vars.name || '').replace(/\[סכום\]/g, vars.amount || '').replace(/\[סעיף\]/g, vars.items || '')
     .replace(/\[מספר\]/g, vars.count || '').replace(/\[מוסד\]/g, vars.institution || '').replace(/\[תוקף\]/g, vars.expiry || '')
-    .replace(/\[הקשה\]/g, vars.digit || '').replace(/\[פירוט\]/g, vars.detail || '').replace(/\[סיבה\]/g, vars.reason || '').replace(/\[נושא\]/g, vars.topic || '').replace(/\[כל אחת\]/g, vars.each || '').replace(/\s+/g, ' ').replace(/\s+([.,])/g, '$1').replace(/\.\.+/g, '.').trim();
+    .replace(/\[הקשה\]/g, vars.digit || '').replace(/\[פירוט\]/g, vars.detail || '').replace(/\[סיבה\]/g, vars.reason || '').replace(/\[נושא\]/g, vars.topic || '').replace(/\[כל אחת\]/g, vars.each || '').replace(/\[הפסקה\]/g, ' ⏸ ').replace(/\s+/g, ' ').replace(/\s+([.,])/g, '$1').replace(/\.\.+/g, '.').trim();
 }
 // מפרק לקטעים (משפטים) – בין קטע לקטע יש הפסקה בהקראה
-const toParts = (text) => String(text || '').split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean);
+// מפרק לקטעים (משפטים). ⏸ = הפסקה שהמשתמש סימן בנוסח ([הפסקה]) – קטע נפרד שמושמע כשקט
+const toParts = (text) => String(text || '').split(/\s*(⏸)\s*/).flatMap((chunk) => (chunk === '⏸' ? ['⏸'] : chunk.split(/(?<=[.!?])\s+/))).map((x) => x.trim()).filter(Boolean);
 
 // ---------- איסוף ההוראות הפתוחות של אדם ----------
 function openEvents(contactId, { caseIds = null, eventIds = null, scopeSql = '1=1', scopeParams = [] } = {}) {
@@ -108,7 +109,7 @@ function cacheSegments(parts, variables) {
   if (ni >= 0 && ni < 40) { head = text.slice(0, ni + name.length).replace(/[\s,.:;]+$/, ''); rest = text.slice(ni + name.length).replace(/^[\s,.:;]+/, ''); }
   const out = [];
   if (head) out.push(head);
-  for (const sentence of toParts(rest)) { const t = sentence.trim(); if (t && /[א-ת0-9]/.test(t)) out.push(t); }
+  for (const sentence of toParts(rest)) { const t = sentence.trim(); if (t === '⏸' || (t && /[א-ת0-9]/.test(t))) out.push(t); }
   return out.length ? out : parts;
 }
 // ---------- בניית ההודעה ----------
