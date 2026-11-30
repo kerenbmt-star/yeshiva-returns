@@ -26,6 +26,16 @@ async function call(method, params = {}, retry = true) {
       const lj = await l.json().catch(() => ({}));
       if (lj.token) { cachedToken = lj.token; return call(method, params, false); }
     }
+    // ימות דורשים אימות דו-שלבי – מתריעים למנהלים (פעם בשעה לכל היותר)
+    if (/MFA|two-step/i.test(`${data.message || ''} ${data.more || ''}`)) {
+      const last = +(getSetting('yemot_mfa_alert_at') || 0);
+      if (Date.now() - last > 3600e3) {
+        setSetting('yemot_mfa_alert_at', String(Date.now()));
+        for (const u of db.prepare("SELECT id FROM users WHERE role='admin' AND active=1").all())
+          db.prepare("INSERT INTO notifications (user_id, case_id, kind, message) VALUES (?, NULL, 'escalation', ?)").run(u.id, 'ימות המשיח חסמו את החיבור ודורשים אימות דו-שלבי. ייתכן ששיחות לא יוצאות. יש ליצור "מפתח API" באתר ימות המשיח ולהכניס אותו בהגדרות.');
+      }
+      throw new Error('ימות המשיח דורשים אימות דו-שלבי – יש ליצור מפתח API באתר ימות המשיח');
+    }
     throw new Error(`ימות המשיח: ${data.message || data.responseStatus}`);
   }
   return data;
