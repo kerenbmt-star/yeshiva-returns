@@ -20,7 +20,7 @@ const money = (n) => '₪' + Number(n || 0).toLocaleString('he-IL', { minimumFra
 // תאריך עברי (יום וחודש באותיות) – מוצג ליד כל תאריך
 const GEM = (n) => { const o = ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'], t = ['', 'י', 'כ', 'ל']; if (n === 15) return 'ט״ו'; if (n === 16) return 'ט״ז'; const s = t[Math.floor(n / 10)] + o[n % 10]; return s.length > 1 ? s.slice(0, -1) + '״' + s.slice(-1) : s + '׳'; };
 let heFmt = null;
-const ACCENTS = { blue: ['#1d4e89', '#163d6c', '#e8f0fa'], navy: ['#13294b', '#0c1d36', '#e9edf5'], teal: ['#0e7490', '#0b5e74', '#e0f2fe'], green: ['#2f6b4f', '#24543e', '#e3efe6'], purple: ['#5b21b6', '#4c1d95', '#efe9fb'], brown: ['#7a5230', '#5f3f24', '#f3ebe2'] };
+const ACCENTS = { blue: ['#1d4e89', '#163d6c', '#e8f0fa'], navy: ['#13294b', '#0c1d36', '#e9edf5'], teal: ['#0e7490', '#0b5e74', '#e0f2fe'], green: ['#2f6b4f', '#24543e', '#e3efe6'], purple: ['#5b21b6', '#4c1d95', '#efe9fb'], brown: ['#7a5230', '#5f3f24', '#f3ebe2'], black: ['#1f2937', '#111827', '#eceef1'] };
 function applyAccent(k) { const a = ACCENTS[k]; const r = document.documentElement.style; if (!a) { ['--primary', '--primary-hover', '--primary-soft'].forEach((v) => r.removeProperty(v)); return; } r.setProperty('--primary', a[0]); r.setProperty('--primary-hover', a[1]); r.setProperty('--primary-soft', a[2]); }
 function hebShort(y, mo, d) {
   if (state.prefs && state.prefs.hebDates === false) return '';
@@ -856,7 +856,7 @@ async function renderSettings() {
       ${inp('stale_days', 'תזכורת על תיק שלא טופל לאחר (ימים)', 'number', 'min="1" max="90"')}
     </div></div>
     <div class="card"><h2>מראה ותצוגה</h2><div class="grid3">
-      ${sel('accent_color', 'צבע ראשי של המערכת', [['', 'כחול (ברירת מחדל)'], ['navy', 'כחול כהה'], ['teal', 'טורקיז'], ['green', 'ירוק'], ['purple', 'סגול'], ['brown', 'חום']])}
+      ${sel('accent_color', 'צבע ראשי של המערכת', [['', 'כחול (ברירת מחדל)'], ['navy', 'כחול כהה'], ['black', 'שחור'], ['teal', 'טורקיז'], ['green', 'ירוק'], ['purple', 'סגול'], ['brown', 'חום']])}
       ${sel('show_hebrew_dates', 'תאריך עברי ליד כל תאריך', [['1', 'להציג'], ['0', 'לא להציג']])}
       ${sel('admin_home', 'דף הבית של המנהל', [['control', 'מסך בקרה'], ['today', 'היום שלי']])}
     </div></div>
@@ -964,7 +964,10 @@ async function renderSettings() {
     nav.querySelectorAll('button').forEach((b) => b.classList.remove('active'));
     cards.forEach((c) => (c.hidden = !c.textContent.includes(q) && ![...c.querySelectorAll('input,textarea,select')].some((i) => String(i.value || '').includes(q))));
   };
-  document.getElementById('sf').onsubmit = async (e) => { e.preventDefault(); try { await save(); toast('ההגדרות נשמרו'); renderSettings(); } catch (err) { toast(err.message, true); } };
+  // צבע ותאריך עברי – מתעדכנים מיד, עוד לפני השמירה
+  const acc = form.querySelector('[name=accent_color]'); if (acc) acc.onchange = () => applyAccent(acc.value);
+  const refreshPrefs = async () => { try { const r = await api('GET', '/api/me'); state.prefs = r.prefs || {}; applyAccent(state.prefs.accent); } catch (_) { /* */ } };
+  document.getElementById('sf').onsubmit = async (e) => { e.preventDefault(); try { await save(); await refreshPrefs(); toast('ההגדרות נשמרו'); renderSettings(); } catch (err) { toast(err.message, true); } };
   document.getElementById('testMail').onclick = async () => {
     try { await save(); await api('POST', '/api/settings/test-email', { to: document.getElementById('testTo').value }); toast('מייל הבדיקה נשלח – השליחה הופעלה'); renderSettings(); } catch (err) { toast(err.message, true); }
   };
