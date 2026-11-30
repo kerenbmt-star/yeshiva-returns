@@ -790,6 +790,48 @@ function saveSource(id, b) {
   return id;
 }
 app.post('/api/sources', auth.requireAdmin, (req, res) => { try { res.json({ ok: true, id: db.transaction(() => saveSource(null, req.body || {}))() }); } catch (e) { bad(res, e.message); } });
+// ---------- ניהול הודעות קוליות: כל הנוסחים במקום אחד + תצוגה "כך זה יישמע" ----------
+const SOURCE_TEXT_KEYS = ['greeting', 'msg_single', 'msg_multi', 'closing_text', 'office_option', 'transfer_text', 'main_option', 'institution'];
+app.get('/api/voice-texts', auth.requireAdmin, (req, res) => {
+  const values = Object.fromEntries(Object.keys(MSG.DEFAULTS).map((k) => [k, MSG.setting(k)]));
+  const sources = db.prepare('SELECT id, name, kind, active, config_json FROM sources ORDER BY active DESC, name').all().map((x) => {
+    let c = {}; try { c = JSON.parse(x.config_json || '{}'); } catch (_) { c = {}; }
+    return { id: x.id, name: x.name, kind: x.kind, active: x.active, texts: Object.fromEntries(SOURCE_TEXT_KEYS.map((k) => [k, c[k] != null ? c[k] : ''])), effective: MSG.sourceConfig(x) };
+  });
+  res.json({ defaults: MSG.DEFAULTS, values, sources, orgName: getSetting('org_name') || '' });
+});
+app.put('/api/sources/:id/texts', auth.requireAdmin, (req, res) => {
+  const x = db.prepare('SELECT * FROM sources WHERE id = ?').get(+req.params.id);
+  if (!x) return bad(res, 'לא נמצא', 404);
+  let c = {}; try { c = JSON.parse(x.config_json || '{}'); } catch (_) { c = {}; }
+  const b = req.body || {};
+  for (const k of SOURCE_TEXT_KEYS) if (k in b) { const v = String(b[k] == null ? '' : b[k]).slice(0, 2000); if (k === 'closing_text') c[k] = v; else if (v.trim()) c[k] = v; else delete c[k]; }
+  db.prepare('UPDATE sources SET config_json = ? WHERE id = ?').run(JSON.stringify(c), x.id);
+  res.json({ ok: true });
+});
+// "כך זה יישמע": ממלא את הנוסח בנתוני דוגמה, בדיוק כמו בשיחה אמיתית
+app.post('/api/voice-texts/preview', auth.requireAdmin, (req, res) => {
+  const b = req.body || {};
+  const src = b.source_id ? db.prepare('SELECT * FROM sources WHERE id = ?').get(+b.source_id) : db.prepare("SELECT * FROM sources WHERE active = 1 AND kind = 'returns' ORDER BY id LIMIT 1").get();
+  const cfg = MSG.sourceConfig(src);
+  const T = (k) => (b.overrides && b.overrides[k] != null && b.overrides[k] !== '' ? b.overrides[k] : MSG.setting(k));
+  const line1 = MSG.fill(T('line_return'), { items: 'שכר לימוד', amount: '270 שקלים', reason: 'אין כיסוי' });
+  const line2 = MSG.fill(T('line_return_multi'), { items: 'הסעה', amount: '100 שקלים', reason: '', count: 'שתי', each: ' של 50 שקלים כל אחת' });
+  const vars = { name: 'ישראל ישראלי', amount: b.key === 'msg_multi' || b.key === 'msg_reminder_multi' ? '370 שקלים' : '270 שקלים', items: 'שכר לימוד', reason: 'אין כיסוי', count: b.key === 'combined_item' ? 'ראשונה' : 'שלוש',
+    institution: cfg.institution, expiry: 'דצמבר 2026', detail: b.key === 'msg_expiry_multi' ? MSG.fill(T('line_expiry'), { items: 'שכר לימוד', expiry: 'דצמבר 2026' }) + ' ' + MSG.fill(T('line_expiry'), { items: 'הסעה', expiry: 'ינואר 2027' }) : `${line1} ${line2}`,
+    digit: b.key === 'ivr_message_option' ? (MSG.setting('ivr_message_digit') || '1') : (cfg.office_digit || '2'), topic: MSG.setting('combined_title_returns'), each: ' של 50 שקלים כל אחת' };
+  if (b.key === 'line_return_multi') Object.assign(vars, { items: 'הסעה', amount: '100 שקלים', count: 'שתי', reason: '' });
+  let text = MSG.fill(String(b.text || ''), vars);
+  // מה המערכת מוסיפה לבד לפני ואחרי
+  const before = [], after = [];
+  if (['msg_single', 'msg_multi', 'msg_reminder', 'msg_reminder_multi'].includes(b.key) && cfg.greeting) before.push(MSG.fill(cfg.greeting, vars));
+  if (['msg_single', 'msg_multi'].includes(b.key)) {
+    const closing = cfg.closing_text != null ? String(cfg.closing_text).trim() : (/תרומ/.test((src && src.name) || '') ? 'נשמח מאוד שתמשיך לקחת חלק בהחזקת המוסדות על ידי עדכון אמצעי תשלום.' : '');
+    if (closing && /נשמח שתסדיר את התשלום בהקדם\.?/.test(text)) text = text.replace(/נשמח שתסדיר את התשלום בהקדם\.?/, closing.replace(/[.\s]*$/, '.'));
+  }
+  if (/^(msg_|combined_end)/.test(b.key)) after.push(...MSG.buildMenu(src ? [src.id] : []).map((o) => o.text));
+  res.json({ text, before, after });
+});
 app.put('/api/sources/:id', auth.requireAdmin, (req, res) => {
   const id = +req.params.id;
   const before = db.prepare('SELECT * FROM sources WHERE id = ?').get(id);

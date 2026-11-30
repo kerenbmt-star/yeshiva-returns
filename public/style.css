@@ -234,3 +234,17 @@ main:has(.case-layout) { max-width: 1700px; }
 .ev-table .col-item { min-width: 150px; }
 .ev-acts { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
 .ic-btn { padding: 2px 7px !important; }
+
+/* ניהול הודעות קוליות */
+.set-body { min-width:0; } .set-body > .page-head { margin-bottom:12px; }
+.vm-item { border-top:1px solid var(--border); padding:14px 0; }
+.vm-item:first-of-type { border-top:0; }
+.vm-head { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:6px; }
+.vm-head label { font-size:14.5px; font-weight:600; color:var(--text); margin:0; }
+.vm-chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+.vm-chip { border:1px dashed var(--primary); background:var(--primary-soft); color:var(--primary); border-radius:999px; padding:3px 10px; font:inherit; font-size:13px; cursor:pointer; }
+.vm-chip span { color:var(--muted); font-size:12px; } .vm-chip:hover { background:var(--primary); color:#fff; } .vm-chip:hover span { color:#e8f0fa; }
+.vm-prev { margin-top:8px; background:var(--surface-2); border-radius:8px; padding:8px 12px; font-size:14px; line-height:1.6; }
+.vm-prev-l { color:var(--primary); font-weight:600; }
+.vm-help summary { cursor:pointer; color:var(--primary); font-weight:600; margin-top:12px; }
+.nav a { padding: 8px 11px; }
