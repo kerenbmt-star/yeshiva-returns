@@ -184,6 +184,7 @@ app.all('/api/yemot/ivr', express.urlencoded({ extended: false }), (req, res) =>
   console.log('[yemot ivr] in', JSON.stringify(logged));
   let out;
   try {
+    if (q.sample && q.key === getSetting('yemot_ivr_secret')) { out = require('./src/voiceSamples').handle(q); console.log('[yemot ivr] out', out.slice(0, 120)); return res.type('text/plain; charset=utf-8').send(out); }
     const testOn = q.key === getSetting('yemot_ivr_secret') && yemot.normPhone(q.ApiPhone) === yemot.normPhone(getSetting('yemot_test_phone'))
       && Date.now() < +(getSetting('yemot_test_until') || 0);
     if (testOn) {
@@ -1113,6 +1114,14 @@ app.post('/api/voice/warm-first', P('send_voice'), (req, res) => {
   sendNow();
   res.json({ ok: true, warm_id: id, window: sendWindow() });
 });
+// דוגמאות קול – כמה צינתוקים קצרים לטלפון של המנהל, כל אחד בקול אחר
+app.post('/api/yemot/voice-samples', auth.requireAdmin, (req, res) => {
+  const phone = yemot.normPhone((req.body || {}).phone || req.user.phone);
+  if (!/^0\d{8,9}$/.test(phone)) return bad(res, 'מספר טלפון לא תקין');
+  { const cal = require('./src/calendar').status(); if (cal.blocked) return bad(res, `עכשיו ${cal.reason} – לא שולחים שיחות.`); }
+  require('./src/voiceSamples').run(phone).catch((e) => console.error('[samples]', e.message));
+  res.json({ ok: true });
+});
 app.post('/api/yemot/test-call', auth.requireAdmin, wrap(async (req, res) => {
   const phone = String((req.body || {}).phone || '').trim();
   if (!/^0\d{8,9}$/.test(phone.replace(/\D/g, ''))) return bad(res, 'מספר טלפון לא תקין');
@@ -1519,6 +1528,11 @@ if (require.main === module) {
     console.log(`מערכת ההחזרות פועלת: http://localhost:${PORT}  (DB: ${DB_PATH})`);
     scheduler.start();
     setTimeout(() => yemot.syncIvrIfChanged(), 5000);
+    // שליחה חד-פעמית של דוגמאות קול (כשהמנהל אישר) – לפי משתנה סביבה, פעם אחת לכל ערך
+    if (process.env.VOICE_SAMPLES_PHONE && getSetting('voice_samples_sent_for') !== process.env.VOICE_SAMPLES_PHONE) {
+      setSetting('voice_samples_sent_for', process.env.VOICE_SAMPLES_PHONE);
+      setTimeout(() => require('./src/voiceSamples').run(process.env.VOICE_SAMPLES_PHONE).catch((e) => console.error('[samples]', e.message)), 20000);
+    }
     // הודעות שנתקעו באמצע שליחה כי האתר התאתחל – חוזרות לתור ונשלחות מיד
     try {
       const r = db.prepare("UPDATE voice_calls SET status='queued', updated_at=? WHERE status='sending' AND trigger NOT IN ('login_code')").run(now());

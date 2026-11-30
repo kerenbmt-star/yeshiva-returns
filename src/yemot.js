@@ -481,4 +481,4 @@ function handleIvr(q) {
   return readVar('menu', opts.map((o) => o.digit), [M().setting('ivr_invalid'), ...menuPrompt(opts)]);
 }
 
-module.exports = { ensureSilence, markWarm, coldParts, prepareAudio, uploadAudio, syncIvrIfChanged, sttMode, sweepMissingFiles, configured, testConnection, installIvr, runCampaign, runPersonal, sendPersonal, personalLine, bridgeCalls, downloadFile, handleIvr, ivrPath, ivrSecret, resetToken, normPhone, retranscribe, REC_DIR, call };
+module.exports = { sendOne, ivrSecret, ensureSilence, markWarm, coldParts, prepareAudio, uploadAudio, syncIvrIfChanged, sttMode, sweepMissingFiles, configured, testConnection, installIvr, runCampaign, runPersonal, sendPersonal, personalLine, bridgeCalls, downloadFile, handleIvr, ivrPath, ivrSecret, resetToken, normPhone, retranscribe, REC_DIR, call };
