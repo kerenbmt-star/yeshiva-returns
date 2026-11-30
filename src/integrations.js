@@ -235,7 +235,7 @@ function retryUnanswered() {
 }
 function markUnanswered() {
   db.prepare("UPDATE voice_calls SET status='no_answer', updated_at=? WHERE status='sent' AND julianday('now','localtime') - julianday(updated_at) > 0.0105").run(now());
-  db.prepare("UPDATE voice_calls SET status='failed', error='השליחה לא הושלמה', updated_at=? WHERE status='sending' AND julianday('now','localtime') - julianday(updated_at) > 0.02").run(now());
+  db.prepare("UPDATE voice_calls SET status='failed', error='השליחה לא הושלמה', updated_at=? WHERE status='sending' AND julianday('now','localtime') - julianday(updated_at) > 0.006").run(now());
 }
 
 module.exports = { retryUnanswered, inSendWindow, outboundText, menuText, processYemot, markUnanswered, emailStatus, testEmail, sendMail, queueEmail, flushOutbox, phoneStatus, queueCall, processCallQueue, voiceText };

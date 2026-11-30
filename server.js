@@ -1519,6 +1519,12 @@ if (require.main === module) {
     console.log(`מערכת ההחזרות פועלת: http://localhost:${PORT}  (DB: ${DB_PATH})`);
     scheduler.start();
     setTimeout(() => yemot.syncIvrIfChanged(), 5000);
+    // הודעות שנתקעו באמצע שליחה כי האתר התאתחל – חוזרות לתור ונשלחות מיד
+    try {
+      const r = db.prepare("UPDATE voice_calls SET status='queued', updated_at=? WHERE status='sending' AND trigger NOT IN ('login_code')").run(now());
+      if (r.changes) console.log('[yemot] re-queued after restart:', r.changes);
+    } catch (e) { console.error('[yemot] re-queue failed', e.message); }
+    setTimeout(() => require('./src/integrations').processYemot().then((x) => console.log('[yemot] startup send', JSON.stringify(x))).catch((e) => console.error('[yemot] startup send failed', e.message)), 12000);
     dailyBackup();
     setInterval(dailyBackup, 6 * 3600e3);
   });
