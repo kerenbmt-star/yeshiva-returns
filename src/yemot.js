@@ -48,6 +48,7 @@ const siteUrlGuess = () => getSetting('site_url') || (process.env.RAILWAY_PUBLIC
 // מעדכן את הגדרות השלוחה בימות אם השתנו (מהירות/קול/גרסה) – בלי שיחות ובלי יחידות
 async function syncIvrIfChanged() {
   if (!configured() || getSetting('yemot_verified') !== '1') return;
+  ensureSilence();
   const site = siteUrlGuess(); if (!site) return;
   const sig = `v2|${ttsRate()}|${ttsVoice()}|${site}`;
   if (getSetting('ivr_ini_sig') === sig) return;
@@ -154,6 +155,22 @@ const tts = (s) => 't-' + String(s || '').replace(/["'״׳]/g, '').replace(/[=&.
 // כל קטע נשלח בנפרד – קטעים קבועים נשמרים אצל ימות ומתחילים מיד בפעם הבאה
 const ttsList = (...parts) => parts.filter(Boolean).map(tts).join('.');
 const M = () => require('./messaging');
+// רווח בין משפטים (הגדרה): קובץ שקט קצר שמועלה לשלוחה פעם אחת ומושמע בין המשפטים
+const PAUSES = { s: 0.4, m: 0.8, l: 1.3 };
+const pauseKind = () => (PAUSES[getSetting('part_pause')] ? getSetting('part_pause') : '');
+function silenceWav(sec) {
+  const n = Math.round(8000 * sec); const buf = Buffer.alloc(44 + n * 2);
+  buf.write('RIFF', 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write('WAVE', 8); buf.write('fmt ', 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(8000, 24); buf.writeUInt32LE(16000, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34); buf.write('data', 36); buf.writeUInt32LE(n * 2, 40);
+  return buf;
+}
+async function ensureSilence() {
+  const k = pauseKind(); if (!k || getSetting('sil_uploaded_' + k) === '1' || !configured()) return;
+  try { await uploadAudio('sil_' + k, silenceWav(PAUSES[k])); setSetting('sil_uploaded_' + k, '1'); } catch (e) { console.error('[yemot] silence upload failed', e.message); }
+}
+// רשימת הקראה של ההודעה – עם רווח בין משפטים אם הוגדר
+const msgList = (...parts) => { const k = pauseKind(); const ps = parts.filter(Boolean).map(tts); return k && getSetting('sil_uploaded_' + k) === '1' ? ps.join(`.f-sil_${k}.`) : ps.join('.'); };
+const readVarList = (name, digits, list) => `read=${list}=${name},no,1,1,7,No,yes,no,,${digits.join('.')},2,,,,no`;
 const readVar = (name, digits, parts) => `read=${ttsList(...parts)}=${name},no,1,1,7,No,yes,no,,${digits.join('.')},2,,,,no`;
 
 // משפט אישי (לתאימות לאחור – תצוגה ותיעוד)
@@ -317,7 +334,7 @@ async function prepareAudio(v) {
 const warmKey = (t) => require('crypto').createHash('sha1').update(tts(t)).digest('hex');
 function markWarm(parts) { const st = db.prepare('INSERT OR IGNORE INTO tts_warm (hash, text) VALUES (?, ?)'); for (const p of (parts || []).filter(Boolean)) st.run(warmKey(p), String(p).slice(0, 300)); }
 // חלקים קבועים (לא שם ולא סכום) שימות עוד לא הקריאו אף פעם
-const isVariable = (p, i) => i === 0 || /^\d[\d,]*\s*שקלים$/.test(String(p).trim()) || /^\d$/.test(String(p).trim());
+const isVariable = (p, i) => i === 0 || /\d/.test(String(p));
 function coldParts(parts) { const q = db.prepare('SELECT 1 FROM tts_warm WHERE hash = ?'); return (parts || []).filter((p, i) => p && !isVariable(p, i) && !q.get(warmKey(p))); }
 // כמה דקות אחרי שיחה יוצאת, מי שמתקשר מאותו מספר נחשב "אותה שיחה" (ישמע את אותה הודעה). אחר כך – ההודעה המאוחדת המלאה
 const callbackWindowDays = () => { const m = +(getSetting('callback_same_minutes') || 5); return Math.max(2, Math.min(120, Number.isFinite(m) ? m : 5)) / 1440; };
@@ -429,9 +446,9 @@ function handleIvr(q) {
     // מתחילה מהר, ובזמן שהיא מושמעת ימות מכינים את המשך ההודעה (חלקים קבועים כבר שמורים אצלם ומוכנים מיד)
     if (parts.length > 1) {
       // התפריט כחלק נפרד – הפסקה קצרה בין "תודה רבה" ל"להשארת הודעה"
-      return `id_list_message=${ttsList(parts[0])}&${readVar('menu', opts.map((o) => o.digit), [...parts.slice(1), ...menuPrompt(opts)])}`;
+      return `id_list_message=${ttsList(parts[0])}&${readVarList('menu', opts.map((o) => o.digit), msgList(...parts.slice(1), ...menuPrompt(opts)))}`;
     }
-    return readVar('menu', opts.map((o) => o.digit), [...parts, ...menuPrompt(opts)]);
+    return readVarList('menu', opts.map((o) => o.digit), msgList(...parts, ...menuPrompt(opts)));
   }
   const pick = opts.find((o) => o.digit === String(q.menu));
   if (pick && !v.listen_status) finishListen(v, ts, true);
@@ -450,4 +467,4 @@ function handleIvr(q) {
   return readVar('menu', opts.map((o) => o.digit), [M().setting('ivr_invalid'), ...menuPrompt(opts)]);
 }
 
-module.exports = { markWarm, coldParts, prepareAudio, uploadAudio, syncIvrIfChanged, sttMode, sweepMissingFiles, configured, testConnection, installIvr, runCampaign, runPersonal, sendPersonal, personalLine, bridgeCalls, downloadFile, handleIvr, ivrPath, ivrSecret, resetToken, normPhone, retranscribe, REC_DIR, call };
+module.exports = { ensureSilence, markWarm, coldParts, prepareAudio, uploadAudio, syncIvrIfChanged, sttMode, sweepMissingFiles, configured, testConnection, installIvr, runCampaign, runPersonal, sendPersonal, personalLine, bridgeCalls, downloadFile, handleIvr, ivrPath, ivrSecret, resetToken, normPhone, retranscribe, REC_DIR, call };

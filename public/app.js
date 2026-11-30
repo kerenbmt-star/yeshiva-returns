@@ -802,6 +802,7 @@ async function renderSettings() {
       <div class="notice info">את כל מה שנאמר בטלפון (נוסחי ההודעות, התפריט, הפתיח) עורכים ב<a href="#/settings/voice"><b>🗣️ ניהול הודעות קוליות</b></a>.</div>
       <div class="grid2">
         ${inp('ivr_message_digit', 'הקשה להשארת הודעה', 'text', 'maxlength="1"')}
+        ${sel('part_pause', 'רווח בין משפטים בהודעה', [['', 'בלי רווח נוסף (רגיל)'], ['s', 'רווח קצר (כחצי שנייה)'], ['m', 'רווח בינוני (כשנייה)'], ['l', 'רווח ארוך (שנייה וחצי)']])}
         ${sel('tts_rate', 'מהירות ההקראה בטלפון', [['-1', 'רגועה – קצת לאט'], ['0', 'רגילה (מומלץ)'], ['2', 'קצת מהירה'], ['3', 'מהירה'], ['5', 'מהירה מאוד'], ['7', 'הכי מהירה'], ['-2', 'איטית']])}
         <div class="notice info" style="margin:6px 0 10px"><strong>הקלטה מוכנה (מומלץ):</strong> עם מפתח של גוגל, ההודעה מוקלטת מראש ומתחילה <b>מיד כשעונים, ברצף</b>, בקול טבעי יותר.</div>
         <div class="grid2">${inp('google_tts_key', 'מפתח של Google (Text-to-Speech)', 'password', 'autocomplete="new-password"')}
@@ -1166,7 +1167,7 @@ async function renderVoiceManager() {
         <div class="modal-actions"><button class="btn primary" id="ok">📞 התקשרו אליי</button><button class="btn" data-close>ביטול</button></div>`);
       m.querySelector('#ok').onclick = async () => {
         const phone = m.querySelector('[name=phone]').value;
-        try { const r = await api('POST', '/api/voice-texts/call', { phone, text: t }); state.vmPhone = phone; m.remove(); toast(r.window && r.window.now ? 'הטלפון יצלצל בעוד רגע' : (r.window ? r.window.label : 'נשלח')); }
+        try { const r = await api('POST', '/api/voice-texts/call', { phone, text: t, source_id: state.vmScope || null }); state.vmPhone = phone; m.remove(); toast(r.window && r.window.now ? 'הטלפון יצלצל בעוד רגע' : (r.window ? r.window.label : 'נשלח')); }
         catch (err) { toast(err.message, true); }
       };
     };

@@ -818,10 +818,14 @@ app.post('/api/voice-texts/call', auth.requireAdmin, (req, res) => {
   if (!text) return bad(res, 'אין מה להשמיע');
   const cal = require('./src/calendar').status(); if (cal.blocked) return bad(res, `עכשיו ${cal.reason} – לא מתקשרים.`);
   // אותה חלוקה לחלקים כמו בשיחה אמיתית – כך שומעים בדיוק מה שאנשים ישמעו, וגם מחממים את אותם חלקים
-  const parts = MSG.cacheSegments(MSG.toParts(text), [String(b.name || 'ישראל ישראלי')]);
+  // בדיוק כמו שיחה אמיתית: אותה חלוקה, ואותו תפריט בסוף (התפריט נלקח מהמוסד, לא מהטקסט)
+  const srcRow = b.source_id ? db.prepare('SELECT * FROM sources WHERE id = ?').get(+b.source_id) : db.prepare("SELECT * FROM sources WHERE active = 1 AND kind = 'returns' ORDER BY id LIMIT 1").get();
+  const menu = MSG.buildMenu(srcRow ? [srcRow.id] : []);
+  let body = text; for (const o of menu) body = body.replace(o.text, '');
+  const parts = MSG.cacheSegments(MSG.toParts(body.trim()), [String(b.name || 'ישראל ישראלי')]);
   const w = warmupCase(); const ts = now();
   const id = db.prepare(`INSERT INTO voice_calls (case_id, contact_id, phone, message_text, parts_json, event_ids, case_ids, menu_json, trigger, status, created_by, created_at, updated_at)
-    VALUES (?,?,?,?,?, '[]', '[]', '[]', 'warmup', 'queued', ?, ?, ?)`).run(w.caseId, w.contactId, phone, `[השמעת נוסח] ${text}`, JSON.stringify(parts), req.user.id, ts, ts).lastInsertRowid;
+    VALUES (?,?,?,?,?, '[]', '[]', ?, 'warmup', 'queued', ?, ?, ?)`).run(w.caseId, w.contactId, phone, `[השמעת נוסח] ${text}`, JSON.stringify(parts), JSON.stringify(menu), req.user.id, ts, ts).lastInsertRowid;
   setSetting('yemot_test_phone', phone);
   sendNow();
   res.json({ ok: true, id, window: sendWindow() });
@@ -1308,7 +1312,7 @@ app.get('/api/imports', (req, res) => {
 // ---------- הגדרות ----------
 const TEXT_KEYS = Object.keys(MSG.DEFAULTS);
 const SETTING_KEYS = [...TEXT_KEYS, 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
-  'office_phone', 'show_hebrew_dates', 'accent_color', 'admin_home', 'session_days', 'daily_call_limit', 'retry_unanswered_hours', 'retry_unanswered_max', 'min_days_between_auto', 'warm_check', 'callback_same_minutes', 'google_client_id', 'shabbat_stop_minutes', 'shabbat_resume', 'block_chol_hamoed', 'block_tisha_bav', 'tts_rate', 'tts_voice', 'google_tts_key', 'google_tts_voice', 'transcription_mode', 'stt_openai_key', 'stt_openai_model', 'tab_icons', 'yemot_system', 'yemot_password', 'yemot_template_id', 'yemot_ivr_path', 'yemot_caller_id', 'nedarim_target', 'email_provider', 'brevo_api_key', 'email_from_name', 'new_contact_days', 'escalate_days', 'morning_hour', 'nudge_hour', 'urgent_hours', 'org_name', 'stale_days', 'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_pass', 'smtp_from', 'phone_provider', 'phone_api_url', 'phone_api_key', 'phone_caller_id', 'phone_message'];
+  'office_phone', 'part_pause', 'show_hebrew_dates', 'accent_color', 'admin_home', 'session_days', 'daily_call_limit', 'retry_unanswered_hours', 'retry_unanswered_max', 'min_days_between_auto', 'warm_check', 'callback_same_minutes', 'google_client_id', 'shabbat_stop_minutes', 'shabbat_resume', 'block_chol_hamoed', 'block_tisha_bav', 'tts_rate', 'tts_voice', 'google_tts_key', 'google_tts_voice', 'transcription_mode', 'stt_openai_key', 'stt_openai_model', 'tab_icons', 'yemot_system', 'yemot_password', 'yemot_template_id', 'yemot_ivr_path', 'yemot_caller_id', 'nedarim_target', 'email_provider', 'brevo_api_key', 'email_from_name', 'new_contact_days', 'escalate_days', 'morning_hour', 'nudge_hour', 'urgent_hours', 'org_name', 'stale_days', 'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_pass', 'smtp_from', 'phone_provider', 'phone_api_url', 'phone_api_key', 'phone_caller_id', 'phone_message'];
 app.get('/api/settings', auth.requireAdmin, (req, res) => {
   const out = {};
   for (const k of SETTING_KEYS) out[k] = getSetting(k);
@@ -1337,6 +1341,7 @@ app.put('/api/settings', auth.requireAdmin, (req, res) => {
   }
   if (smtpChanged) setSetting('email_enabled', '0'); // שינוי הגדרות מחייב בדיקה מחדש
   if (body.tts_rate !== undefined || body.tts_voice !== undefined) yemot.syncIvrIfChanged();
+  if (body.part_pause !== undefined) yemot.ensureSilence();
   res.json({ ok: true });
 });
 // השמעת דוגמה של הקול המוכן (בלי שיחה ובלי יחידות) – לבדיקה שהמפתח של גוגל עובד

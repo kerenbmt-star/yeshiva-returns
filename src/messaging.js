@@ -99,22 +99,16 @@ const cleanReason = (r) => { const t = String(r || '').replace(/^\s*\d+\s*[-–:
 // כל קטע נשלח לימות בנפרד; קטע שכבר הוקרא פעם נשמר אצלם ומתחיל מיד.
 const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function cacheSegments(parts, variables) {
-  // מעט חלקים וגדולים (פחות הפסקות): חלק 1 = "שלום וברכה" + השם; אחר כך חותכים רק סביב סכומים –
-  // כל השאר נשאר משפט רציף (רובו קבוע לכל מוסד ולכן נשמר אצל ימות אחרי הפעם הראשונה)
+  // קלאסי וטבעי: חלק 1 = "שלום וברכה" + השם (קצר – מתחיל מהר), ואחר כך כל משפט שלם בפני עצמו.
+  // לא חותכים באמצע משפט (חיתוך באמצע נשמע רובוטי)
   const name = String(variables[0] || '').trim();
   const text = parts.join(' ').replace(/\s+/g, ' ').trim();
   let head = '', rest = text;
   const ni = name ? text.indexOf(name) : -1;
-  if (ni >= 0 && ni < 40) { head = text.slice(0, ni + name.length).replace(/[\s,.:;]+$/, ''); rest = text.slice(ni + name.length); }
+  if (ni >= 0 && ni < 40) { head = text.slice(0, ni + name.length).replace(/[\s,.:;]+$/, ''); rest = text.slice(ni + name.length).replace(/^[\s,.:;]+/, ''); }
   const out = [];
-  const push = (t) => { t = String(t).replace(/^[\s,.:;–-]+|[\s,:;–-]+$/g, '').trim(); if (t && /[א-ת0-9]/.test(t)) out.push(t); };
-  push(head);
-  // הפסקה קטנה בין הודעה להודעה ולפני "תודה רבה" (גבול בין חלקים = הפסקה קצרה בהקראה)
-  for (const chunk of rest.split(/(?=הודעה (?:שנייה|שלישית|רביעית)[,:])|(?=תודה רבה)/)) {
-    const re = /\d[\d,]*\s*שקלים/g; let last = 0; let m;
-    while ((m = re.exec(chunk))) { push(chunk.slice(last, m.index)); push(m[0]); last = m.index + m[0].length; }
-    push(chunk.slice(last));
-  }
+  if (head) out.push(head);
+  for (const sentence of toParts(rest)) { const t = sentence.trim(); if (t && /[א-ת0-9]/.test(t)) out.push(t); }
   return out.length ? out : parts;
 }
 // ---------- בניית ההודעה ----------
