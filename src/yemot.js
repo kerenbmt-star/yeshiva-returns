@@ -51,6 +51,8 @@ async function testConnection() {
 // התקנת השלוחה: קובץ ext.ini מסוג api שמפנה לאתר
 // מהירות רגילה כברירת מחדל (המשתמש ביקש לא מהיר מדי). איפוס חד-פעמי של הערך הקודם 3
 if (getSetting('tts_rate_reset_v1') !== '1') { setSetting('tts_rate', '0'); setSetting('tts_rate_reset_v1', '1'); }
+// חזרה למהירות הרגילה של לפני שבוע
+if (getSetting('tts_rate_reset_v2') !== '1') { setSetting('tts_rate', '0'); setSetting('tts_rate_reset_v2', '1'); }
 const ttsRate = () => { const n = parseInt(getSetting('tts_rate') ?? '0', 10); return Number.isFinite(n) ? Math.max(-10, Math.min(10, n)) : 0; };
 const ttsVoice = () => (['Jacob', 'Elik_2100'].includes(getSetting('tts_voice')) ? getSetting('tts_voice') : '');
 // כתובת האתר לשלוחה: מה שנשמר בהתקנה האחרונה, או הכתובת הציבורית של Railway

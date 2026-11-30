@@ -107,9 +107,19 @@ function cacheSegments(parts, variables) {
   let head = '', rest = text;
   const ni = name ? text.indexOf(name) : -1;
   if (ni >= 0 && ni < 40) { head = text.slice(0, ni + name.length).replace(/[\s,.:;]+$/, ''); rest = text.slice(ni + name.length).replace(/^[\s,.:;]+/, ''); }
+  // כמו שהיה לפני שבוע: מעט חלקים גדולים ורציפים (פחות "סופי משפט" שהקול עולה בהם).
+  // חותכים רק סביב סכומים, לפני "הודעה שנייה/שלישית" ולפני "תודה רבה", ובמקום שסומן [הפסקה]
   const out = [];
-  if (head) out.push(head);
-  for (const sentence of toParts(rest)) { const t = sentence.trim(); if (t === '⏸' || (t && /[א-ת0-9]/.test(t))) out.push(t); }
+  const push = (t) => { t = String(t).replace(/^[\s,.:;–-]+|[\s,:;–-]+$/g, '').trim(); if (t && /[א-ת0-9]/.test(t)) out.push(t); };
+  push(head);
+  for (const block of rest.split(/\s*(⏸)\s*/)) {
+    if (block === '⏸') { out.push('⏸'); continue; }
+    for (const chunk of block.split(/(?=הודעה (?:שנייה|שלישית|רביעית)[,:])|(?=תודה רבה)/)) {
+      const re = /\d[\d,]*\s*שקלים/g; let last = 0; let m;
+      while ((m = re.exec(chunk))) { push(chunk.slice(last, m.index)); push(m[0]); last = m.index + m[0].length; }
+      push(chunk.slice(last));
+    }
+  }
   return out.length ? out : parts;
 }
 // ---------- בניית ההודעה ----------
