@@ -57,6 +57,8 @@ if (getSetting('tts_rate_reset_v2') !== '1') { setSetting('tts_rate', '0'); setS
 if (getSetting('tts_voice_reset_v1') !== '1') { setSetting('tts_voice', ''); setSetting('tts_voice_reset_v1', '1'); }
 // הקול שנבחר בדוגמאות: גלעד, קצת יותר לאט
 if (getSetting('tts_voice_gilad_v1') !== '1') { setSetting('tts_voice', 'Gilad'); setSetting('tts_rate', '-2'); setSetting('tts_voice_gilad_v1', '1'); }
+// קצת יותר מהר (בקשת המנהל)
+if (getSetting('tts_rate_gilad_v2') !== '1') { setSetting('tts_rate', '-1'); setSetting('tts_rate_gilad_v2', '1'); }
 const ttsRate = () => { const n = parseInt(getSetting('tts_rate') ?? '0', 10); return Number.isFinite(n) ? Math.max(-10, Math.min(10, n)) : 0; };
 const ttsVoice = () => (['Gilad', 'Jacob', 'Elik_2100'].includes(getSetting('tts_voice')) ? getSetting('tts_voice') : '');
 // כתובת האתר לשלוחה: מה שנשמר בהתקנה האחרונה, או הכתובת הציבורית של Railway

@@ -802,7 +802,7 @@ async function renderSettings() {
       <div class="notice info">את כל מה שנאמר בטלפון (נוסחי ההודעות, התפריט, הפתיח) עורכים ב<a href="#/settings/voice"><b>🗣️ ניהול הודעות קוליות</b></a>.</div>
       <div class="grid2">
         ${inp('ivr_message_digit', 'הקשה להשארת הודעה', 'text', 'maxlength="1"')}
-        ${sel('tts_rate', 'מהירות ההקראה בטלפון', [['-2', 'רגועה (מומלץ)'], ['-1', 'קצת לאט'], ['0', 'רגילה'], ['2', 'קצת מהירה'], ['3', 'מהירה'], ['5', 'מהירה מאוד'], ['7', 'הכי מהירה'], ['-4', 'איטית']])}
+        ${sel('tts_rate', 'מהירות ההקראה בטלפון', [['-2', 'רגועה'], ['-1', 'קצת לאט (מומלץ)'], ['0', 'רגילה'], ['2', 'קצת מהירה'], ['3', 'מהירה'], ['5', 'מהירה מאוד'], ['7', 'הכי מהירה'], ['-4', 'איטית']])}
         <div class="notice info" style="margin:6px 0 10px"><strong>הקלטה מוכנה (מומלץ):</strong> עם מפתח של גוגל, ההודעה מוקלטת מראש ומתחילה <b>מיד כשעונים, ברצף</b>, בקול טבעי יותר.</div>
         <div class="grid2">${inp('google_tts_key', 'מפתח של Google (Text-to-Speech)', 'password', 'autocomplete="new-password"')}
         ${sel('google_tts_voice', 'קול ההקלטה המוכנה', [['he-IL-Wavenet-D', 'קול גבר 1 (מומלץ)'], ['he-IL-Wavenet-B', 'קול גבר 2'], ['he-IL-Standard-D', 'קול גבר 3 (בסיסי)'], ['he-IL-Standard-B', 'קול גבר 4 (בסיסי)']])}</div>
