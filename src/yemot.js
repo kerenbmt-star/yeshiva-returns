@@ -53,6 +53,8 @@ async function testConnection() {
 if (getSetting('tts_rate_reset_v1') !== '1') { setSetting('tts_rate', '0'); setSetting('tts_rate_reset_v1', '1'); }
 // חזרה למהירות הרגילה של לפני שבוע
 if (getSetting('tts_rate_reset_v2') !== '1') { setSetting('tts_rate', '0'); setSetting('tts_rate_reset_v2', '1'); }
+// חזרה לקול של ימות כמו לפני חודש: קול ברירת המחדל ובלי שורת מהירות
+if (getSetting('tts_voice_reset_v1') !== '1') { setSetting('tts_voice', ''); setSetting('tts_voice_reset_v1', '1'); }
 const ttsRate = () => { const n = parseInt(getSetting('tts_rate') ?? '0', 10); return Number.isFinite(n) ? Math.max(-10, Math.min(10, n)) : 0; };
 const ttsVoice = () => (['Jacob', 'Elik_2100'].includes(getSetting('tts_voice')) ? getSetting('tts_voice') : '');
 // כתובת האתר לשלוחה: מה שנשמר בהתקנה האחרונה, או הכתובת הציבורית של Railway
@@ -62,7 +64,7 @@ async function syncIvrIfChanged() {
   if (!configured() || getSetting('yemot_verified') !== '1') return;
   ensureSilence();
   const site = siteUrlGuess(); if (!site) return;
-  const sig = `v2|${ttsRate()}|${ttsVoice()}|${site}`;
+  const sig = `v3|${ttsRate()}|${ttsVoice()}|${site}`;
   if (getSetting('ivr_ini_sig') === sig) return;
   try { await installIvr(site); setSetting('ivr_ini_sig', sig); console.log('[yemot] ext.ini updated', sig); } catch (e) { console.error('[yemot] ext.ini update failed', e.message); }
 }
@@ -77,7 +79,7 @@ async function installIvr(siteUrl) {
     'api_say_tts=no',
     'api_save_file=yes',
     // מהירות ההקראה (בין -10 ל-10, 0 = רגיל) וקול המקריא – ניתנים לשינוי בהגדרות
-    `rate=${ttsRate()}`,
+    ...(ttsRate() ? [`rate=${ttsRate()}`] : []),
     ...(ttsVoice() ? [`voice=${ttsVoice()}`] : []),
   ].join('\n');
   await call('UploadTextFile', { what: `ivr2:/${path}/ext.ini`, contents: ini });
