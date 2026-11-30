@@ -171,7 +171,7 @@ async function processYemot() {
   const seen = new Set();
   // שיחה שמחכה לשיחת חימום – יוצאת רק אחרי שהחימום הסתיים (או אחרי 20 דקות)
   const warmDone = (id) => { const w = db.prepare('SELECT status, listen_status, created_at FROM voice_calls WHERE id = ?').get(id);
-    return !w || w.listen_status || ['replied', 'no_answer', 'failed', 'cancelled'].includes(w.status) || (Date.now() - new Date(String(w.created_at).replace(' ', 'T')).getTime()) > 20 * 60e3; };
+    return !w || w.listen_status || ['replied', 'no_answer', 'failed', 'cancelled'].includes(w.status) || (Date.now() - new Date(String(w.created_at).replace(' ', 'T')).getTime()) > 6 * 60e3; };
   for (const v of rows) {
     if (v.wait_for && !warmDone(v.wait_for)) continue;
     if (!stillRelevant(v)) { db.prepare("UPDATE voice_calls SET status='cancelled', error='הטיפול הושלם לפני השליחה', updated_at=? WHERE id=?").run(now(), v.id); continue; }
@@ -180,7 +180,11 @@ async function processYemot() {
     if (seen.has(ph) || db.prepare("SELECT 1 FROM voice_calls WHERE replace(replace(phone,'-',''),' ','') = ? AND status IN ('sent','sending') AND julianday('now','localtime') - julianday(updated_at) < 0.03").get(ph)) continue;
     seen.add(ph); live.push(v);
   }
-  if (!live.length) return { processed: 0 };
+  if (!live.length) {
+    // יומן אבחון: למה הודעות שבתור לא יוצאות (בלי פרטים אישיים)
+    console.log('[yemot] queued but held:', JSON.stringify(rows.slice(0, 10).map((v) => ({ id: v.id, trigger: v.trigger, wait_for: v.wait_for || null, warm_done: v.wait_for ? warmDone(v.wait_for) : null }))));
+    return { processed: 0, held: rows.length };
+  }
   // מגבלת שיחות ליום (חיסכון ביחידות) – 0 = בלי מגבלה
   const limit = +(getSetting('daily_call_limit') || 0);
   if (limit > 0) {

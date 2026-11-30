@@ -280,6 +280,8 @@ function queueMessage(contactId, { waitFor = null, caseIds = null, eventIds = nu
   const ph = phone || phoneOf(ct);
   if (!ph) return { skipped: 'no_phone' };
   // מניעת כפילות: כבר יש הודעה שממתינה / בשליחה לאותו אדם
+  // הודעה ידנית מחליפה הודעה שעדיין ממתינה בתור (לא נשארים תקועים עם "כבר יש הודעה ממתינה")
+  if (trigger === 'manual') db.prepare("UPDATE voice_calls SET status='cancelled', error='הוחלפה בהודעה חדשה', updated_at=datetime('now','localtime') WHERE contact_id = ? AND status = 'queued'").run(contactId);
   if (db.prepare("SELECT 1 FROM voice_calls WHERE contact_id = ? AND status IN ('queued','sending') ").get(contactId)) return { skipped: 'already_queued' };
   // הודעות אוטומטיות: לא יותר מהודעה אחת לאדם בכל X ימים (0 = בלי הגבלה). הודעה ידנית – תמיד מותרת
   const gap = +(getSetting('min_days_between_auto') || 0);
