@@ -811,6 +811,7 @@ async function renderSettings() {
       <h3 style="margin-top:14px">חלקי ההודעה</h3>
       <div class="grid2">
         ${inp('line_return', 'כל שורה ב[פירוט] של החזרות (לכל סעיף)')}
+        ${inp('line_return_multi', 'אותו סעיף כמה פעמים (למשל שני אחים). [מספר] = שתי/שלוש, [כל אחת] = "של 270 שקלים כל אחת" כשהסכומים שווים')}
         ${inp('line_expiry', 'כל שורה ב[פירוט] של פקיעת תוקף')}
       </div>
       <h3 style="margin-top:14px">כשיש לאדם כמה סוגי הודעות באותה שיחה</h3>

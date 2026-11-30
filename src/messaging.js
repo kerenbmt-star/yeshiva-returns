@@ -12,6 +12,7 @@ const DEFAULTS = {
   msg_expiry_multi: 'שלום וברכה [שם]. לידיעתך, תוקף אמצעי התשלום עומד להסתיים בכמה הוראות קבע: [פירוט] נשמח שתעדכן אמצעי תשלום חדש בהקדם, כדי שהגבייה תימשך כסדרה. תודה רבה.',
   msg_combined_intro: 'שלום וברכה [שם]. להלן כמה הודעות מ[מוסד].',
   line_return: 'סעיף [סעיף], [סכום], סיבה: [סיבה].',
+  line_return_multi: 'סעיף [סעיף], [מספר] הוראות[כל אחת], בסך [סכום], סיבה: [סיבה].',
   line_expiry: 'עבור [סעיף], בתוקף עד [תוקף].',
   combined_item: 'הודעה [מספר], [נושא]:',
   combined_title_returns: 'לגבי חזרת הוראת קבע',
@@ -69,7 +70,7 @@ function fill(tpl, vars) {
   if (!vars.reason) t = t.replace(/[,.\s]*סיבת ההחזרה:?\s*\[סיבה\]\.?/g, '.').replace(/[,\s]*סיבה:?\s*\[סיבה\]/g, '').replace(/\[סיבה\]/g, '');
   return t.replace(/\[שם\]/g, vars.name || '').replace(/\[סכום\]/g, vars.amount || '').replace(/\[סעיף\]/g, vars.items || '')
     .replace(/\[מספר\]/g, vars.count || '').replace(/\[מוסד\]/g, vars.institution || '').replace(/\[תוקף\]/g, vars.expiry || '')
-    .replace(/\[הקשה\]/g, vars.digit || '').replace(/\[פירוט\]/g, vars.detail || '').replace(/\[סיבה\]/g, vars.reason || '').replace(/\[נושא\]/g, vars.topic || '').replace(/\s+/g, ' ').replace(/\s+([.,])/g, '$1').replace(/\.\.+/g, '.').trim();
+    .replace(/\[הקשה\]/g, vars.digit || '').replace(/\[פירוט\]/g, vars.detail || '').replace(/\[סיבה\]/g, vars.reason || '').replace(/\[נושא\]/g, vars.topic || '').replace(/\[כל אחת\]/g, vars.each || '').replace(/\s+/g, ' ').replace(/\s+([.,])/g, '$1').replace(/\.\.+/g, '.').trim();
 }
 // מפרק לקטעים (משפטים) – בין קטע לקטע יש הפסקה בהקראה
 const toParts = (text) => String(text || '').split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean);
@@ -144,11 +145,16 @@ function buildMessage(contactId, { caseIds = null, eventIds = null, trigger = 'm
     for (const e of evs) { const k = e.case_source || 0; if (!bySrc.has(k)) bySrc.set(k, []); bySrc.get(k).push(e); }
     const detail = [...bySrc.entries()].map(([sid, list]) => {
       const inst = sourceConfig(sourceById(sid)).institution;
-      const byItem = new Map();
-      for (const e of list) { const k = e.charge_item || 'הוראת קבע'; byItem.set(k, (byItem.get(k) || 0) + (e.amount || 0)); }
+      const byItem = new Map(); const amts = new Map();
+      for (const e of list) { const k = e.charge_item || 'הוראת קבע'; byItem.set(k, (byItem.get(k) || 0) + (e.amount || 0)); if (!amts.has(k)) amts.set(k, []); amts.get(k).push(Math.round(e.amount || 0)); }
       const reasons = new Map();
       for (const e of list) { const k = e.charge_item || 'הוראת קבע'; const r = cleanReason(e.reason); if (r && !reasons.has(k)) reasons.set(k, r); }
-      const lines = [...byItem.entries()].map(([it, sum]) => fill(setting('line_return'), { items: it, amount: `${Math.round(sum)} שקלים`, reason: reasons.get(it) || '' })).join(' ');
+      // אותו סעיף כמה פעמים (למשל שני אחים בישיבה) – נאמר פעם אחת: "שתי הוראות של 270 שקלים כל אחת, בסך 540 שקלים"
+      const lines = [...byItem.entries()].map(([it, sum]) => {
+        const a = amts.get(it) || [];
+        if (a.length > 1) return fill(setting('line_return_multi'), { items: it, amount: `${Math.round(sum)} שקלים`, reason: reasons.get(it) || '', count: COUNT_WORDS[a.length] && a.length > 1 ? COUNT_WORDS[a.length] : String(a.length), each: a.every((x) => x === a[0]) ? ` של ${a[0]} שקלים כל אחת` : '' });
+        return fill(setting('line_return'), { items: it, amount: `${Math.round(sum)} שקלים`, reason: reasons.get(it) || '' });
+      }).join(' ');
       return bySrc.size > 1 ? `ל${inst}: ${lines}` : lines;
     }).join(' ');
     const reason = [...new Set(evs.map((e) => cleanReason(e.reason)).filter(Boolean))].join(' ו');
