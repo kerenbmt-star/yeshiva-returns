@@ -421,6 +421,8 @@ function handleIvr(q) {
     db.prepare("UPDATE voice_calls SET status='answered', provider_ref=?, answered_at=COALESCE(answered_at, ?), message_seconds=COALESCE(message_seconds, ?), updated_at=? WHERE id=?")
       .run(callId || v.provider_ref, ts, estimateSeconds([...parts, ...menuPrompt(opts)]), ts, v.id);
     // מתחילים לדבר מיד: הברכה הקצרה מושמעת ראשונה, ובזמן הזה ימות מכינים את המשך ההודעה (במקום שקט בהתחלה)
+    // השמעת נוסח בלבד (בלי תפריט) – מקריאים ומנתקים
+    if (!opts.length) return `id_list_message=${ttsList(...parts)}&go_to_folder=hangup`;
     // יש הקלטה מוכנה – מתחילה מיד וברצף
     if (v.audio_file) return `read=f-${v.audio_file}=menu,no,1,1,7,No,yes,no,,${opts.map((o) => o.digit).join('.')},2,,,,no`;
     // ימות מכינים את כל הקול של פקודה לפני שהם מתחילים לדבר. לכן הפקודה הראשונה קצרה: "שלום וברכה" + השם בלבד –

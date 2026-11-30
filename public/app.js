@@ -1102,7 +1102,8 @@ async function renderVoiceManager() {
       ${it.ph.length ? `<div class="vm-chips">${it.ph.map((p) => `<button type="button" class="vm-chip" data-ins="[${p}]" title="${esc(PH[p] || '')}">[${p}] <span>${esc(PH[p] || '')}</span></button>`).join('')}</div>` : ''}
       ${it.multi ? `<textarea id="vm_${it.key}" rows="3">${esc(val)}</textarea>` : `<input type="text" id="vm_${it.key}" value="${esc(val)}">`}
       ${it.note ? `<div class="small muted">${esc(it.note)}</div>` : ''}
-      <div class="vm-prev"><span class="vm-prev-l">🔊 כך זה יישמע:</span> <span class="vm-prev-t">…</span></div>
+      <div class="vm-prev"><div><span class="vm-prev-l">🔊 כך זה יישמע:</span> <span class="vm-prev-t">…</span></div>
+        <div class="vm-play"><button type="button" class="btn sm vm-say" title="השמעה בקול של המחשב – מיד ובחינם (הקול שונה מימות)">▶ השמעה במחשב</button><button type="button" class="btn sm vm-call" title="שיחה לטלפון שלך בקול האמיתי של ימות המשיח">📞 לשמוע בטלפון</button></div></div>
     </div>`;
   const body = src
     ? `<div class="card"><h2>${esc(src.name)} – נוסחים מיוחדים למוסד</h2>
@@ -1152,6 +1153,30 @@ async function renderVoiceManager() {
       el.value = el.value.slice(0, p0) + ins + el.value.slice(p1); el.focus(); el.selectionStart = el.selectionEnd = p0 + ins.length; preview(box);
     }));
     const rs = box.querySelector('.vm-reset'); if (rs) rs.onclick = () => { el.value = d.defaults[box.dataset.key] || ''; preview(box); };
+    // השמעה במחשב (קול הדפדפן בעברית)
+    box.querySelector('.vm-say').onclick = () => {
+      const t = box.querySelector('.vm-prev-t').textContent.trim();
+      if (!t || !('speechSynthesis' in window)) { toast('הדפדפן הזה לא יודע להשמיע. נסו "לשמוע בטלפון".', true); return; }
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(t); u.lang = 'he-IL'; u.rate = 0.95;
+      const v = speechSynthesis.getVoices().find((x) => /^he|iw/i.test(x.lang)); if (v) u.voice = v;
+      else toast('אין במחשב הזה קול בעברית – ייתכן שההשמעה לא תישמע טוב. "לשמוע בטלפון" משמיע בקול האמיתי.', true);
+      speechSynthesis.speak(u);
+    };
+    // לשמוע בטלפון – בקול האמיתי של ימות
+    box.querySelector('.vm-call').onclick = async (ev) => {
+      const t = box.querySelector('.vm-prev-t').textContent.trim(); if (!t) return;
+      let ph = state.vmPhone || '';
+      if (!ph) { try { ph = (await api('POST', '/api/voice/warm-check', { case_ids: [] })).myPhone || ''; } catch (_) { ph = ''; } }
+      const m = modal(`<h2>📞 לשמוע בטלפון</h2><p class="small">הטלפון שלך יצלצל ותשמע את הנוסח בקול של ימות המשיח – בדיוק כמו שאנשים ישמעו. זו שיחה קצרה (יחידות בודדות), והיא גם מכינה מראש את הנוסח.</p>
+        <div class="field"><label>הטלפון שלך</label><input type="tel" name="phone" value="${esc(ph)}" placeholder="05X-XXXXXXX"></div>
+        <div class="modal-actions"><button class="btn primary" id="ok">📞 התקשרו אליי</button><button class="btn" data-close>ביטול</button></div>`);
+      m.querySelector('#ok').onclick = async () => {
+        const phone = m.querySelector('[name=phone]').value;
+        try { const r = await api('POST', '/api/voice-texts/call', { phone, text: t }); state.vmPhone = phone; m.remove(); toast(r.window && r.window.now ? 'הטלפון יצלצל בעוד רגע' : (r.window ? r.window.label : 'נשלח')); }
+        catch (err) { toast(err.message, true); }
+      };
+    };
     preview(box);
   });
   const save = async () => {

@@ -248,3 +248,5 @@ main:has(.case-layout) { max-width: 1700px; }
 .vm-prev-l { color:var(--primary); font-weight:600; }
 .vm-help summary { cursor:pointer; color:var(--primary); font-weight:600; margin-top:12px; }
 .nav a { padding: 8px 11px; }
+
+.vm-prev { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap; } .vm-prev > div:first-child { flex:1; min-width:240px; } .vm-play { display:flex; gap:6px; flex-wrap:wrap; }

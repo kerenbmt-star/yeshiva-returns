@@ -809,6 +809,22 @@ app.put('/api/sources/:id/texts', auth.requireAdmin, (req, res) => {
   db.prepare('UPDATE sources SET config_json = ? WHERE id = ?').run(JSON.stringify(c), x.id);
   res.json({ ok: true });
 });
+// לשמוע נוסח בטלפון של המנהל – בקול האמיתי של ימות (גם מחמם את החלקים הקבועים)
+app.post('/api/voice-texts/call', auth.requireAdmin, (req, res) => {
+  const b = req.body || {};
+  const phone = yemot.normPhone(b.phone);
+  if (!/^0\d{8,9}$/.test(phone)) return bad(res, 'צריך את מספר הטלפון שלך');
+  const text = String(b.text || '').trim().slice(0, 1500);
+  if (!text) return bad(res, 'אין מה להשמיע');
+  const cal = require('./src/calendar').status(); if (cal.blocked) return bad(res, `עכשיו ${cal.reason} – לא מתקשרים.`);
+  const parts = MSG.toParts(text);
+  const w = warmupCase(); const ts = now();
+  const id = db.prepare(`INSERT INTO voice_calls (case_id, contact_id, phone, message_text, parts_json, event_ids, case_ids, menu_json, trigger, status, created_by, created_at, updated_at)
+    VALUES (?,?,?,?,?, '[]', '[]', '[]', 'warmup', 'queued', ?, ?, ?)`).run(w.caseId, w.contactId, phone, `[השמעת נוסח] ${text}`, JSON.stringify(parts), req.user.id, ts, ts).lastInsertRowid;
+  setSetting('yemot_test_phone', phone);
+  sendNow();
+  res.json({ ok: true, id, window: sendWindow() });
+});
 // "כך זה יישמע": ממלא את הנוסח בנתוני דוגמה, בדיוק כמו בשיחה אמיתית
 app.post('/api/voice-texts/preview', auth.requireAdmin, (req, res) => {
   const b = req.body || {};
