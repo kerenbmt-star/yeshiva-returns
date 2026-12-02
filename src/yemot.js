@@ -277,6 +277,29 @@ function recordCommand(callId) {
   if (sttOn()) return `read=${ttsList(...M().toParts(prompt))}=msg,no,voice,he,no,,record,5,180`;
   return `read=${ttsList(...M().toParts(prompt))}=rec,no,record,/${ivrPath()}/rec,${callId},no,yes,no,1,180`;
 }
+// מייל על הודעה קולית שהשאירו (כ-3 דקות אחרי – כדי שהתמלול יספיק להיכנס). מי מקבל: לפי הגדרה email_voicemail
+function emailVoicemail(table, id, userIds) {
+  const mode = getSetting('email_voicemail') || 'both';
+  if (mode === 'off') return;
+  setTimeout(() => {
+    try {
+      const row = table === 'voice_calls'
+        ? db.prepare('SELECT v.phone, v.transcript, v.transcript_status, ct.full_name FROM voice_calls v LEFT JOIN contacts ct ON ct.id = v.contact_id WHERE v.id = ?').get(id)
+        : db.prepare('SELECT phone, transcript, transcript_status, NULL full_name FROM unknown_messages WHERE id = ?').get(id);
+      if (!row) return;
+      const ids = mode === 'admins' ? admins() : mode === 'handlers' ? userIds : [...admins(), ...userIds];
+      const site = (getSetting('site_url') || '').replace(/\/$/, '');
+      const who = row.full_name ? `${row.full_name} (${row.phone || ''})` : `מספר שאין לו תיק: ${row.phone || ''}`;
+      const text = row.transcript ? `מה הוא אמר (תמלול):\n"${row.transcript}"` : (row.transcript_status === 'pending' ? 'התמלול עוד בהכנה – אפשר לשמוע את ההקלטה במערכת.' : 'אין תמלול – אפשר לשמוע את ההקלטה במערכת.');
+      const integ = require('./integrations');
+      for (const u of db.prepare(`SELECT id, full_name, email FROM users WHERE active = 1 AND email IS NOT NULL AND email <> '' AND id IN (${[...new Set(ids.filter(Boolean))].map(Number).join(',') || 0})`).all()) {
+        integ.queueEmail({ userId: u.id, toEmail: u.email, subject: `הודעה קולית חדשה – ${row.full_name || row.phone || ''}`,
+          body: `שלום ${u.full_name},\n\nהתקבלה הודעה קולית חדשה מ${who}.\n\n${text}\n\n${site ? `לשמיעת ההקלטה: ${site}/#/voice\n\n` : ''}בברכה,\n${getSetting('org_name') || ''}` });
+      }
+      integ.flushOutbox().catch(() => {});
+    } catch (e) { console.error('[yemot] voicemail email', e.message); }
+  }, 3 * 60e3);
+}
 const savedReply = () => `id_list_message=${ttsList(...M().toParts(M().setting('ivr_record_saved')))}&go_to_folder=hangup`;
 const menuPrompt = (opts) => opts.map((o) => o.text);
 const notifyUsers = (userIds, caseId, msg) => { for (const u of [...new Set(userIds.filter(Boolean))]) db.prepare('INSERT INTO notifications (user_id, case_id, kind, message) VALUES (?,?,?,?)').run(u, caseId, 'voice', msg); };
@@ -393,6 +416,7 @@ function handleIvr(q) {
       if (sttOn()) setTimeout(() => fetchApiVoiceFile(phone, 'unknown_messages', id), 4000);
       else if (sttMode() === 'file' && q.rec) setTimeout(() => transcribeRecording('unknown_messages', id, `ivr2:/${ivrPath()}/rec/${callId}.wav`), 4000);
       notifyUsers([...admins(), ...sourceWorkers(srcId)], null, `הודעה קולית ממספר שאין לו תיק: ${phone}${text ? ' – "' + text.slice(0, 60) + '"' : ''}`);
+      emailVoicemail('unknown_messages', id, sourceWorkers(srcId));
     };
     if (q.rec || q.msg != null) { saveUnknown(q.msg); return savedReply(); }
     if (main.length > 1 && !chosen) {
@@ -444,6 +468,7 @@ function handleIvr(q) {
     else if (sttMode() === 'file' && q.rec) setTimeout(() => transcribeRecording('voice_calls', v.id, `ivr2:/${ivrPath()}/rec/${callId}.wav`), 4000);
     log(`השאיר הודעה קולית${text ? `: "${text.slice(0, 200)}"` : ' (ההקלטה במסך "הודעות קוליות")'}`);
     notify(`${v.full_name || ''} השאיר הודעה קולית`);
+    emailVoicemail('voice_calls', v.id, cases.flatMap((c) => [c.assigned_user_id, ...sourceWorkers(c.source_id)]));
     return savedReply();
   }
   // שמע הכל והתפריט נגמר בלי הקשה

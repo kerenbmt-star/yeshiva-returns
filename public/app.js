@@ -954,6 +954,11 @@ async function renderSettings() {
       <div class="status-line"><span class="badge ${s.google_client_id ? 'pill-ok' : 'pill-off'}">${s.google_client_id ? 'פעיל' : 'לא פעיל'}</span><span><b>כניסה עם חשבון גוגל</b> – ${s.google_client_id ? 'מופיע במסך הכניסה.' : 'צריך "מזהה לקוח" מגוגל (פעם אחת).'}</span></div>
       ${inp('google_client_id', 'מזהה לקוח של Google (Client ID – מסתיים ב-apps.googleusercontent.com)')}
     </div>
+    <div class="card"><h2>מיילים על הודעות קוליות</h2>
+      <p class="small muted">כשמישהו משאיר הודעה קולית, נשלח מייל עם השם, הטלפון והתמלול, וקישור לשמיעת ההקלטה (כ-3 דקות אחרי, כדי שהתמלול יספיק להיכנס).
+        המייל נשלח לכתובת שמופיעה אצל כל עובד במסך "עובדים". כדי שזה יעבוד בפועל צריך שירות מייל מחובר (למטה).</p>
+      ${sel('email_voicemail', 'מי מקבל מייל על הודעה קולית', [['both', 'המנהלים + העובדים האחראים על אותו אדם (מומלץ)'], ['admins', 'רק המנהלים'], ['handlers', 'רק העובדים האחראים'], ['off', 'אף אחד – בלי מיילים על הודעות']])}
+    </div>
     <div class="card"><h2>שירות מייל – Brevo (מומלץ) <span class="badge ${email.state === 'active' ? 'pill-ok' : email.state === 'configured' ? 'pill-mid' : 'pill-off'}">${esc(email.label)}</span></h2>
       <p class="small muted">השרת לא יכול לשלוח מיילים ישירות, ולכן משתמשים ב-Brevo (מסלול חינמי). נרשמים ב-brevo.com, מאמתים את כתובת השולח, ויוצרים מפתח API.</p>
       <div class="grid3">
