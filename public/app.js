@@ -681,7 +681,7 @@ function renderMapping(data) {
       <h2>מיפוי עמודות – ${esc(data.filename)}</h2>
       <p>סוג הקובץ: <strong>${esc(data.source.name)}</strong> · תיקים חדשים יוקצו ל<strong>${esc(data.source.assignee_name || 'ללא אחראי')}</strong></p>
       ${sh.fromSaved ? '<div class="notice ok">המיפוי נטען מהייבוא הקודם של הסוג הזה. אפשר לבדוק ולהמשיך.</div>' : ''}
-      ${data.previousImport ? `<div class="notice warn">קובץ זהה כבר יובא ב-${fdate(data.previousImport.created_at)}. אפשר להמשיך – חיובים שכבר קיימים יזוהו ככפילויות ולא ייקלטו שוב.</div>` : ''}
+      ${data.previousImport ? `<div class="notice warn">קובץ זהה כבר יובא ב-${fdate(data.previousImport.created_at)}. אפשר להמשיך – לפני הקליטה המערכת תשאל אותך מה לעשות עם חיובים שכבר קיימים.</div>` : ''}
       ${data.sheets.length > 1 ? `<div class="field"><label>גיליון</label><select id="sheetSel" style="width:auto">${data.sheets.map((s, i) => `<option value="${i}" ${i === sheetIdx ? 'selected' : ''}>${esc(s.sheet)} (${s.rowCount} שורות)</option>`).join('')}</select></div>` : ''}
       <p class="small muted">שורת הכותרות זוהתה בשורה ${sh.headerRow}. ${sh.rowCount} שורות נתונים. עמודות שלא מופו יישמרו כמידע נוסף בכרטיס האדם ובפירוט החיוב.</p>
       <div class="field" style="max-width:320px"><label>תיאור תקופה (לזיהוי הייבוא)</label><input type="text" id="period" value="החזרות ${now.getMonth() === 0 ? 12 : now.getMonth()}/${now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear()}"></div>
@@ -696,14 +696,45 @@ function renderMapping(data) {
     const ss = document.getElementById('sheetSel'); if (ss) ss.onchange = () => { sheetIdx = +ss.value; draw(); };
     step.querySelectorAll('[data-field]').forEach((s) => s.addEventListener('change', () => { sh.mapping[s.dataset.field] = s.value === '' ? undefined : +s.value; }));
     document.getElementById('commit').onclick = async (ev) => {
-      ev.target.disabled = true; ev.target.textContent = 'קולט…';
+      ev.target.disabled = true; ev.target.textContent = 'בודק…';
+      const body = { token: data.token, sheet: sh.sheet, mapping: sh.mapping, period_label: document.getElementById('period').value };
+      const reset = () => { ev.target.disabled = false; ev.target.textContent = 'קליטת הנתונים'; };
       try {
-        const res = await api('POST', '/api/import/commit', { token: data.token, sheet: sh.sheet, mapping: sh.mapping, period_label: document.getElementById('period').value });
+        // קודם בודקים בלי לשמור: אם יש חיובים שכבר קיימים – שואלים, לא מדלגים לבד
+        const chk = await api('POST', '/api/import/commit', { ...body, dry_run: true });
+        let includeDup = false;
+        if (chk.rows_duplicate > 0) {
+          includeDup = await askDuplicates(chk);
+          if (includeDup === null) { reset(); return; }
+        }
+        ev.target.textContent = 'קולט…';
+        const res = await api('POST', '/api/import/commit', { ...body, include_duplicates: includeDup });
         renderImportSummary(res);
-      } catch (err) { toast(err.message, true); ev.target.disabled = false; ev.target.textContent = 'קליטת הנתונים'; }
+      } catch (err) { toast(err.message, true); reset(); }
     };
   };
   draw();
+}
+// שאלה לפני ייבוא: נמצאו חיובים שכבר קיימים במערכת. מחזיר true (לקלוט גם אותם) / false (לדלג עליהם) / null (ביטול)
+function askDuplicates(chk) {
+  const row = (x) => `<tr><td>${esc(x.name || x.ext)}</td><td class="nowrap">${x.date ? esc(fdate(x.date)) : ''}</td><td>${esc(x.item)}</td><td class="num">${money(x.amount)}</td></tr>`;
+  const all = chk.rows_duplicate === chk.rows_total;
+  return new Promise((resolve) => {
+    const bg = modal(`<h2>זוהו חיובים כפולים</h2>
+      <p><strong>${chk.rows_duplicate}</strong> מתוך ${chk.rows_total} החיובים בקובץ${chk.duplicate_amount ? ` (${money(chk.duplicate_amount)})` : ''} כבר קיימים במערכת${all ? ' – נראה שהקובץ הזה כבר יובא' : ''}.</p>
+      <div class="table-wrap" style="max-height:260px"><table><thead><tr><th>שם</th><th>תאריך חיוב</th><th>סעיף</th><th class="num">סכום</th></tr></thead><tbody>${chk.dupList.map(row).join('')}</tbody></table></div>
+      ${chk.rows_duplicate > chk.dupList.length ? `<p class="small muted">מוצגים ${chk.dupList.length} הראשונים.</p>` : ''}
+      ${chk.rows_deleted ? `<p class="small muted">עוד ${chk.rows_deleted} חיובים בקובץ נמחקו בעבר מהמערכת – הם לא ייקלטו שוב.</p>` : ''}
+      <p style="margin-top:12px"><strong>לבטל את הייבוא של החיובים הכפולים?</strong></p>
+      <p class="small muted">"כן" – החיובים הכפולים לא ייקלטו, וכל השאר (${chk.rows_new} חדשים) ייקלטו כרגיל.<br>"לא" – גם החיובים הכפולים ייקלטו שוב, כחיובים נוספים.</p>
+      <div class="modal-actions"><button class="btn primary" data-a="yes">כן, לא לקלוט את הכפולים</button><button class="btn" data-a="no">לא, לקלוט גם אותם</button><button class="btn" data-a="cancel">ביטול</button></div>`);
+    let done = false;
+    const fin = (v) => { if (done) return; done = true; bg.remove(); resolve(v); };
+    bg.querySelector('[data-a="yes"]').onclick = () => fin(false);
+    bg.querySelector('[data-a="no"]').onclick = () => fin(true);
+    bg.querySelector('[data-a="cancel"]').onclick = () => fin(null);
+    new MutationObserver(() => { if (!bg.isConnected) fin(null); }).observe(document.body, { childList: true });
+  });
 }
 async function voiceApproval(importId) {
   const box = document.getElementById('voiceApprove');
@@ -732,7 +763,8 @@ function renderImportSummary(r) {
       <div class="stat"><div class="v">${r.rows_imported}</div><div class="l">חיובים שנקלטו</div></div>
       <div class="stat"><div class="v">${r.cases_created}</div><div class="l">תיקים חדשים שנוצרו</div></div>
       <div class="stat"><div class="v">${r.cases_updated}</div><div class="l">תיקים פתוחים שעודכנו</div></div>
-      <div class="stat"><div class="v">${r.rows_duplicate}</div><div class="l">כפילויות שזוהו ודולגו${r.duplicate_amount ? ` (${money(r.duplicate_amount)})` : ''}</div></div>
+      <div class="stat"><div class="v">${r.rows_duplicate}</div><div class="l">${r.rows_dup_included ? 'כפילויות שזוהו ונקלטו לפי בחירתך' : 'כפילויות שזוהו ולא נקלטו לפי בחירתך'}${r.duplicate_amount ? ` (${money(r.duplicate_amount)})` : ''}</div></div>
+      ${r.rows_deleted ? `<div class="stat"><div class="v">${r.rows_deleted}</div><div class="l">חיובים שנמחקו בעבר ולא נקלטו שוב</div></div>` : ''}
       <div class="stat"><div class="v">${r.rows_error}</div><div class="l">שורות שגויות</div></div>
       <div class="stat"><div class="v">${money(r.total_amount)}</div><div class="l">סכום כולל שנקלט</div></div>
     </div>

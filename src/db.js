@@ -242,6 +242,10 @@ CREATE TABLE IF NOT EXISTS deleted_records (
 );
 CREATE TABLE IF NOT EXISTS suppressed_keys (dedup_key TEXT PRIMARY KEY, created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')));
 `);
+// חיובים שנמחקו – לפי הזהות הבסיסית (איש קשר + תאריך חיוב + סכום + סעיף), כדי שלא יחזרו בייבוא הבא
+// גם אם עמודות אחרות בקובץ השתנו (סטטוס, סיבה וכו')
+db.exec(`CREATE TABLE IF NOT EXISTS suppressed_core (id INTEGER PRIMARY KEY, core_key TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_suppressed_core ON suppressed_core(core_key)');
 db.exec(`CREATE TABLE IF NOT EXISTS unknown_messages (id INTEGER PRIMARY KEY, phone TEXT, recording_url TEXT, handled INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
 function addColumn(table, col, def) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);

@@ -456,6 +456,7 @@ app.post('/api/cases/bulk-delete', P('delete'), (req, res) => {
       db.prepare('INSERT INTO deleted_records (kind, ref_id, snapshot_json, reason, deleted_by) VALUES (?,?,?,?,?)')
         .run('case', id, JSON.stringify({ case: c, events, actions: db.prepare('SELECT * FROM actions WHERE case_id = ?').all(id) }), reason, req.user.id);
       for (const e of events) db.prepare('INSERT OR IGNORE INTO suppressed_keys (dedup_key) VALUES (?)').run(e.dedup_key);
+      importer.suppressEvents(events);
       purgeCase(id); n++;
     }
   })();
@@ -605,6 +606,7 @@ app.delete('/api/events/:id', P('delete'), (req, res) => {
   db.transaction(() => {
     db.prepare('INSERT INTO deleted_records (kind, ref_id, snapshot_json, reason, deleted_by) VALUES (?,?,?,?,?)').run('event', e.id, JSON.stringify(e), reason, req.user.id);
     db.prepare('INSERT OR IGNORE INTO suppressed_keys (dedup_key) VALUES (?)').run(e.dedup_key);
+    importer.suppressEvents([e]);
     db.prepare('DELETE FROM return_events WHERE id = ?').run(e.id);
     const left = db.prepare('SELECT COUNT(*) n FROM return_events WHERE case_id = ?').get(e.case_id).n;
     if (!left) { purgeCase(e.case_id); caseDeleted = true; }
@@ -621,6 +623,7 @@ app.delete('/api/cases/:id', P('delete'), (req, res) => {
     db.prepare('INSERT INTO deleted_records (kind, ref_id, snapshot_json, reason, deleted_by) VALUES (?,?,?,?,?)')
       .run('case', id, JSON.stringify({ case: c, events, actions: db.prepare('SELECT * FROM actions WHERE case_id = ?').all(id) }), String((req.body || {}).reason || ''), req.user.id);
     for (const e of events) db.prepare('INSERT OR IGNORE INTO suppressed_keys (dedup_key) VALUES (?)').run(e.dedup_key);
+    importer.suppressEvents(events);
     purgeCase(id);
   })();
   res.json({ ok: true });
@@ -1292,11 +1295,14 @@ app.post('/api/import/analyze', P('import'), express.raw({ type: '*/*', limit: '
 }));
 
 app.post('/api/import/commit', P('import'), wrap(async (req, res) => {
-  const { token, sheet, mapping, period_label } = req.body || {};
+  const { token, sheet, mapping, period_label, dry_run, include_duplicates } = req.body || {};
   const up = pendingUploads.get(token);
   if (!up) return bad(res, 'פג תוקף ההעלאה – יש להעלות את הקובץ שוב');
   const src = db.prepare('SELECT * FROM sources WHERE id = ?').get(up.sourceId);
-  const result = await importer.runImport({ buffer: up.buffer, filename: up.filename, sheetName: sheet, mapping: mapping || {}, periodLabel: period_label, userId: req.user.id, source: src });
+  const result = await importer.runImport({ buffer: up.buffer, filename: up.filename, sheetName: sheet, mapping: mapping || {}, periodLabel: period_label, userId: req.user.id, source: src,
+    dryRun: !!dry_run, includeDuplicates: !!include_duplicates });
+  // בדיקה בלבד (לפני הקליטה) – מחזירים כמה כפולים, בלי לשמור ובלי למחוק את הקובץ שהועלה
+  if (dry_run) return res.json(result);
   pendingUploads.delete(token);
   // הודעה לאחראי על התיקים החדשים
   if (src && src.default_assignee_id && result.cases_created) {
