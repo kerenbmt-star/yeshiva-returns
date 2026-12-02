@@ -1328,11 +1328,13 @@ app.get('/api/imports', (req, res) => {
 
 // ---------- הגדרות ----------
 const TEXT_KEYS = Object.keys(MSG.DEFAULTS);
-const SETTING_KEYS = [...TEXT_KEYS, 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
+const SETTING_KEYS = [...TEXT_KEYS, 'gas_url', 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
   'office_phone', 'part_pause', 'show_hebrew_dates', 'accent_color', 'admin_home', 'session_days', 'daily_call_limit', 'retry_unanswered_hours', 'retry_unanswered_max', 'min_days_between_auto', 'warm_check', 'callback_same_minutes', 'google_client_id', 'shabbat_stop_minutes', 'shabbat_resume', 'block_chol_hamoed', 'block_tisha_bav', 'tts_rate', 'tts_voice', 'google_tts_key', 'google_tts_voice', 'transcription_mode', 'stt_openai_key', 'stt_openai_model', 'tab_icons', 'yemot_system', 'yemot_password', 'yemot_template_id', 'yemot_ivr_path', 'yemot_caller_id', 'nedarim_target', 'email_provider', 'brevo_api_key', 'email_from_name', 'new_contact_days', 'escalate_days', 'morning_hour', 'nudge_hour', 'urgent_hours', 'org_name', 'stale_days', 'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_pass', 'smtp_from', 'phone_provider', 'phone_api_url', 'phone_api_key', 'phone_caller_id', 'phone_message'];
 app.get('/api/settings', auth.requireAdmin, (req, res) => {
   const out = {};
   for (const k of SETTING_KEYS) out[k] = getSetting(k);
+  if (!getSetting('gas_secret')) setSetting('gas_secret', crypto.randomBytes(12).toString('hex'));
+  out.gas_secret = getSetting('gas_secret');
   out.smtp_pass = out.smtp_pass ? '********' : '';
   out.phone_api_key = out.phone_api_key ? '********' : '';
   out.brevo_api_key = out.brevo_api_key ? '********' : '';
@@ -1349,7 +1351,7 @@ app.get('/api/settings', auth.requireAdmin, (req, res) => {
 });
 app.put('/api/settings', auth.requireAdmin, (req, res) => {
   const body = req.body || {};
-  const smtpChanged = ['email_provider', 'brevo_api_key', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from', 'smtp_secure'].some((k) => body[k] !== undefined && body[k] !== '********' && body[k] !== getSetting(k));
+  const smtpChanged = ['email_provider', 'gas_url', 'brevo_api_key', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from', 'smtp_secure'].some((k) => body[k] !== undefined && body[k] !== '********' && body[k] !== getSetting(k));
   for (const k of SETTING_KEYS) {
     if (body[k] === undefined) continue;
     if ((k === 'smtp_pass' || k === 'phone_api_key' || k === 'brevo_api_key' || k === 'yemot_password' || k === 'stt_openai_key' || k === 'google_tts_key') && body[k] === '********') continue;

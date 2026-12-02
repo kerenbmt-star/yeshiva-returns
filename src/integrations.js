@@ -6,7 +6,7 @@ const { db, getSetting, setSetting, now } = require('./db');
 function emailStatus() {
   const provider = getSetting('email_provider') || (getSetting('smtp_host') ? 'smtp' : '');
   const from = getSetting('smtp_from');
-  const ready = provider === 'brevo' ? !!(getSetting('brevo_api_key') && from) : !!(getSetting('smtp_host') && from);
+  const ready = provider === 'gas' ? !!getSetting('gas_url') : provider === 'brevo' ? !!(getSetting('brevo_api_key') && from) : !!(getSetting('smtp_host') && from);
   if (!ready) return { state: 'not_configured', label: 'לא מחובר – יש לחבר שירות מייל (Brevo)' };
   if (getSetting('email_enabled') !== '1') return { state: 'configured', label: 'הוגדר – טרם נבדק בהצלחה / כבוי' };
   return { state: 'active', label: 'פעיל – מיילים נשלחים בפועל' };
@@ -24,6 +24,14 @@ function transporter() {
 // שליחה בפועל: Brevo (ממשק HTTP – עובד גם בשרתים שחוסמים SMTP) או SMTP רגיל
 async function sendMail(to, subject, text) {
   const provider = getSetting('email_provider') || 'smtp';
+  // Gmail של הארגון דרך Google Apps Script – חינם, בלי SMS ובלי מפתחות (הסקריפט שולח מה-Gmail של מי שהתקין אותו)
+  if (provider === 'gas') {
+    const r = await fetch(getSetting('gas_url'), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow',
+      body: JSON.stringify({ secret: getSetting('gas_secret'), to, subject, body: text, name: getSetting('email_from_name') || getSetting('org_name') || '' }) });
+    const t = (await r.text()).trim();
+    if (!r.ok || !/^ok/.test(t)) throw new Error(`Gmail (Apps Script): ${r.status} ${t.slice(0, 160).replace(/<[^>]+>/g, ' ')}`);
+    return;
+  }
   if (provider === 'brevo') {
     const r = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
@@ -38,6 +46,8 @@ async function sendMail(to, subject, text) {
 
 async function testEmail(to) {
   await sendMail(to, 'בדיקת חיבור – מערכת החזרות הוראות קבע', 'אם קיבלת הודעה זו, חיבור המייל פועל.');
+  // בהפעלה הראשונה: מיילים ישנים שהצטברו בתור (כשהמייל עוד לא היה מחובר) לא נשלחים בבת אחת
+  if (getSetting('email_enabled') !== '1') db.prepare("UPDATE email_outbox SET status='old' WHERE status IN ('draft','queued') AND julianday('now','localtime') - julianday(created_at) > 0.05").run();
   setSetting('email_enabled', '1');
 }
 

@@ -959,10 +959,32 @@ async function renderSettings() {
         המייל נשלח לכתובת שמופיעה אצל כל עובד במסך "עובדים". כדי שזה יעבוד בפועל צריך שירות מייל מחובר (למטה).</p>
       ${sel('email_voicemail', 'מי מקבל מייל על הודעה קולית', [['both', 'המנהלים + העובדים האחראים על אותו אדם (מומלץ)'], ['admins', 'רק המנהלים'], ['handlers', 'רק העובדים האחראים'], ['off', 'אף אחד – בלי מיילים על הודעות']])}
     </div>
+    <div class="card"><h2>שליחת מיילים מה-Gmail שלי (חינם – בלי SMS ובלי מפתחות)</h2>
+      <p class="small muted">המיילים יישלחו מחשבון ה-Gmail שממנו תעשו את השלבים (עד 100 מיילים ביום). פעם אחת, כ-5 דקות:</p>
+      <ol class="small" style="line-height:1.9">
+        <li>נכנסים ל-<a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> עם חשבון ה-Gmail שממנו רוצים לשלוח. נפתח פרויקט חדש.</li>
+        <li>מוחקים את כל מה שכתוב שם, ומדביקים במקומו את הקוד שבתיבה למטה (כפתור "העתקה").</li>
+        <li>לוחצים על 💾 (שמירה).</li>
+        <li>למעלה מימין: <b>פריסה (Deploy)</b> ← <b>פריסה חדשה (New deployment)</b> ← בגלגל השיניים בוחרים <b>אפליקציית אינטרנט (Web app)</b>.</li>
+        <li>"ביצוע בתור" (Execute as): <b>אני (Me)</b>. "למי יש גישה" (Who has access): <b>כל אחד (Anyone)</b>. לוחצים <b>פריסה (Deploy)</b>.</li>
+        <li>גוגל יבקש אישור: <b>אישור גישה</b> ← בוחרים את החשבון ← אם מופיע "Google hasn’t verified this app": <b>Advanced</b> ← <b>Go to … (unsafe)</b> ← <b>Allow</b>. (זה הסקריפט שלכם עצמכם – זה בסדר.)</li>
+        <li>מעתיקים את <b>כתובת אפליקציית האינטרנט</b> (Web app URL, מתחילה ב-https://script.google.com/macros/s/...) ומדביקים בשדה למטה.</li>
+        <li>בשדה "שירות" בוחרים <b>Gmail שלי</b>, לוחצים <b>שמירה</b>, ואז <b>שליחת מייל בדיקה</b>.</li>
+      </ol>
+      <div class="field"><label>הקוד להדבקה</label><textarea readonly id="gasCode" rows="6" dir="ltr" style="font-family:monospace;font-size:12px">function doPost(e) {
+  var d = JSON.parse(e.postData.contents);
+  if (d.secret !== '${esc(s.gas_secret || '')}') return ContentService.createTextOutput('bad secret');
+  MailApp.sendEmail({ to: d.to, subject: d.subject, body: d.body, name: d.name || '' });
+  return ContentService.createTextOutput('ok');
+}</textarea>
+        <button type="button" class="btn sm" onclick="navigator.clipboard.writeText(document.getElementById('gasCode').value).then(()=>toast('הקוד הועתק'))">📋 העתקה</button></div>
+      ${inp('gas_url', 'כתובת אפליקציית האינטרנט (Web app URL)', 'text', 'dir="ltr" placeholder="https://script.google.com/macros/s/.../exec"')}
+      <p class="small muted">הקוד כולל סיסמה פנימית ייחודית לאתר שלכם – רק האתר הזה יכול לשלוח דרכו.</p>
+    </div>
     <div class="card"><h2>שירות מייל – Brevo (מומלץ) <span class="badge ${email.state === 'active' ? 'pill-ok' : email.state === 'configured' ? 'pill-mid' : 'pill-off'}">${esc(email.label)}</span></h2>
       <p class="small muted">השרת לא יכול לשלוח מיילים ישירות, ולכן משתמשים ב-Brevo (מסלול חינמי). נרשמים ב-brevo.com, מאמתים את כתובת השולח, ויוצרים מפתח API.</p>
       <div class="grid3">
-        <div class="field"><label>שירות</label><select name="email_provider"><option value="brevo" ${s.email_provider !== 'smtp' ? 'selected' : ''}>Brevo</option><option value="smtp" ${s.email_provider === 'smtp' ? 'selected' : ''}>SMTP (מתקדם)</option></select></div>
+        <div class="field"><label>שירות</label><select name="email_provider"><option value="gas" ${s.email_provider === 'gas' ? 'selected' : ''}>Gmail שלי (חינם, בלי SMS)</option><option value="brevo" ${s.email_provider === 'brevo' ? 'selected' : ''}>Brevo</option><option value="smtp" ${s.email_provider === 'smtp' ? 'selected' : ''}>SMTP (מתקדם)</option></select></div>
         ${inp('brevo_api_key', 'מפתח API של Brevo', 'password', 'autocomplete="new-password"')}
         ${inp('email_from_name', 'שם השולח')}
       </div></div>
@@ -1102,7 +1124,7 @@ const SET_CATS = [
   ['autopage', '📋 מצב התזכורות והרצה', null, '#/settings/automation'],
   ['stt', '🎙️ תמלול', ['תמלול']],
   ['security', '🔑 כניסה ואבטחה', ['דרכי כניסה', 'אבטחה']],
-  ['mail', '✉️ מייל', ['שירות מייל', 'SMTP']],
+  ['mail', '✉️ מייל', ['שירות מייל', 'SMTP', 'Gmail', 'מיילים על הודעות']],
   ['import', '📥 ייבוא קבצים', ['ייבוא קבצים']],
   ['backup', '💾 גיבוי וייצוא', ['גיבוי וייצוא']],
 ];
