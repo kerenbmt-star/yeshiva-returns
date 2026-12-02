@@ -1538,6 +1538,13 @@ if (require.main === module) {
     console.log(`מערכת ההחזרות פועלת: http://localhost:${PORT}  (DB: ${DB_PATH})`);
     scheduler.start();
     setTimeout(() => yemot.syncIvrIfChanged(), 5000);
+    // מצב המייל ביומן (בלי כתובות ובלי סיסמאות) – לאבחון
+    try {
+      const out = db.prepare("SELECT status, COUNT(*) n, MAX(created_at) last FROM email_outbox GROUP BY status").all();
+      const errs = db.prepare("SELECT substr(error,1,160) e, created_at FROM email_outbox WHERE error IS NOT NULL ORDER BY id DESC LIMIT 3").all();
+      console.log('[email] status', JSON.stringify({ provider: getSetting('email_provider') || '', gas_url: !!getSetting('gas_url'), smtp_host: !!getSetting('smtp_host'), from: !!getSetting('smtp_from'), enabled: getSetting('email_enabled'),
+        state: integ.emailStatus().state, voicemail: getSetting('email_voicemail') || 'both', users_with_email: db.prepare("SELECT COUNT(*) n FROM users WHERE active=1 AND email IS NOT NULL AND email<>''").get().n, outbox: out, errs }));
+    } catch (e) { console.error('[email] status', e.message); }
     // שליחה חד-פעמית של דוגמאות קול (כשהמנהל אישר) – לפי משתנה סביבה, פעם אחת לכל ערך
     if (process.env.VOICE_SAMPLES_PHONE && getSetting('voice_samples_sent_for') !== process.env.VOICE_SAMPLES_PHONE) {
       setSetting('voice_samples_sent_for', process.env.VOICE_SAMPLES_PHONE);

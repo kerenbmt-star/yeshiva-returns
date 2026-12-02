@@ -64,9 +64,11 @@ async function flushOutbox() {
     try {
       await sendMail(r.to_email, r.subject, r.body);
       db.prepare("UPDATE email_outbox SET status='sent', sent_at=?, error=NULL WHERE id=?").run(now(), r.id);
+      console.log('[email] sent', r.id, String(r.subject || '').slice(0, 60));
       sent++;
     } catch (e) {
       db.prepare("UPDATE email_outbox SET status='failed', error=? WHERE id=?").run(String(e.message).slice(0, 500), r.id);
+      console.error('[email] failed', r.id, String(e.message).slice(0, 160));
     }
   }
   return { sent };
