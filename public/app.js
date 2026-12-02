@@ -727,8 +727,9 @@ function askImportChoices(chk) {
   const delHtml = chk.rows_deleted ? `<h3 style="margin-top:14px">חיובים שמחקת בעבר (${chk.rows_deleted})</h3>
       <p class="small muted">הם <strong>לא ייקלטו</strong>. אם מחקת בטעות ורוצה להחזיר – סמן אותם.</p>
       <label class="small"><input type="checkbox" id="delAll"> לסמן את כולם</label>
+      <label class="small" style="margin-inline-start:14px"><input type="checkbox" id="delToday"> לסמן רק את מה שנמחק היום</label>
       <div class="table-wrap" style="max-height:240px"><table><thead><tr><th></th><th>שם</th><th>תאריך חיוב</th><th>סעיף</th><th class="num">סכום</th><th>נמחק ב</th></tr></thead><tbody>
-      ${chk.delList.map((x) => `<tr><td><input type="checkbox" data-delrow="${x.row}"></td>${cells(x)}<td class="nowrap small">${x.deleted_at ? esc(fdate(x.deleted_at)) : ''}</td></tr>`).join('')}</tbody></table></div>` : '';
+      ${chk.delList.map((x) => `<tr><td><input type="checkbox" data-delrow="${x.row}" data-delday="${esc(String(x.deleted_at || '').slice(0, 10))}"></td>${cells(x)}<td class="nowrap small">${x.deleted_at ? esc(fdate(x.deleted_at)) : ''}</td></tr>`).join('')}</tbody></table></div>` : '';
   return new Promise((resolve) => {
     const bg = modal(`<h2>לפני הקליטה</h2>
       <p>בקובץ ${chk.rows_total} חיובים: <strong>${chk.rows_new}</strong> חדשים ייקלטו כרגיל.</p>
@@ -736,6 +737,9 @@ function askImportChoices(chk) {
       <div class="modal-actions"><button class="btn primary" data-a="ok">המשך לקליטה</button><button class="btn" data-a="cancel">ביטול</button></div>`, 'wide');
     const all = bg.querySelector('#delAll');
     if (all) all.onchange = () => bg.querySelectorAll('[data-delrow]').forEach((c) => (c.checked = all.checked));
+    const tday = bg.querySelector('#delToday');
+    if (tday) tday.onchange = () => { const d = new Date(); const t = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      bg.querySelectorAll('[data-delrow]').forEach((c) => { if (c.dataset.delday === t) c.checked = tday.checked; }); };
     let done = false;
     const fin = (v) => { if (done) return; done = true; bg.remove(); resolve(v); };
     bg.querySelector('[data-a="ok"]').onclick = () => {
