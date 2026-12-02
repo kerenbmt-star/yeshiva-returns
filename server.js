@@ -1290,7 +1290,9 @@ app.post('/api/import/analyze', P('import'), express.raw({ type: '*/*', limit: '
   const token = crypto.randomBytes(16).toString('hex');
   pendingUploads.set(token, { buffer: Buffer.from(req.body), filename, at: Date.now(), sourceId: src.id });
   const fileHash = crypto.createHash('sha256').update(req.body).digest('hex');
-  const prev = db.prepare('SELECT id, created_at, rows_imported FROM imports WHERE file_hash = ? ORDER BY id DESC LIMIT 1').get(fileHash);
+  // "קובץ זהה כבר יובא" – רק אם החיובים מהייבוא הקודם עדיין במערכת (אם נמחקו – הקובץ לא נחשב כקיים)
+  const prev = db.prepare(`SELECT i.id, i.created_at, (SELECT COUNT(*) FROM return_events e WHERE e.import_id = i.id) rows_imported
+    FROM imports i WHERE i.file_hash = ? AND EXISTS (SELECT 1 FROM return_events e WHERE e.import_id = i.id) ORDER BY i.id DESC LIMIT 1`).get(fileHash);
   res.json({ token, filename, previousImport: prev || null, ...result });
 }));
 
