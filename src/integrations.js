@@ -30,7 +30,12 @@ async function sendMail(to, subject, text, { kind = null, attachPath = null } = 
   // קובץ מצורף (הקלטה) – מורידים מימות המשיח
   let attachments = [];
   if (attachPath) {
-    try { const f = await require('./yemot').downloadFile(attachPath); if (f.buf.length < 15e6) attachments = [{ name: 'הקלטה.wav', type: f.type || 'audio/wav', data: f.buf.toString('base64') }]; }
+    try {
+      const f = attachPath.startsWith('local:')
+        ? { buf: require('fs').readFileSync(require('path').join(require('./yemot').REC_DIR, attachPath.slice(6).replace(/[\\/]/g, ''))), type: 'audio/wav' }
+        : await require('./yemot').downloadFile(attachPath);
+      if (f.buf.length < 15e6) attachments = [{ name: 'הקלטה.wav', type: f.type || 'audio/wav', data: f.buf.toString('base64') }];
+    }
     catch (e) { console.error('[email] attach', e.message); }
   }
   // Gmail של הארגון דרך Google Apps Script – חינם, בלי SMS ובלי מפתחות (הסקריפט שולח מה-Gmail של מי שהתקין אותו)

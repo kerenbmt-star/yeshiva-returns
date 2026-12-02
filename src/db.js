@@ -300,7 +300,9 @@ addColumn('unknown_messages', 'local_file', 'TEXT');
 addColumn('users', 'permissions_json', 'TEXT');
 addColumn('email_outbox', 'contact_id', 'INTEGER'); // מייל לאיש קשר (לא לעובד)
 addColumn('email_outbox', 'kind', 'TEXT');
-addColumn('email_outbox', 'attach_path', 'TEXT'); // קובץ לצרף (למשל הקלטה מימות המשיח) // סוג המייל (לסטטיסטיקה ולבקרה)
+addColumn('email_outbox', 'attach_path', 'TEXT');
+// מייל על הודעה קולית שממתין (לתמלול) – נשמר במסד, כדי שלא ילך לאיבוד אם השרת מופעל מחדש
+db.exec(`CREATE TABLE IF NOT EXISTS mail_pending (id INTEGER PRIMARY KEY, tbl TEXT NOT NULL, row_id INTEGER NOT NULL, user_ids TEXT, due_at INTEGER NOT NULL, created_at INTEGER NOT NULL)`); // קובץ לצרף (למשל הקלטה מימות המשיח) // סוג המייל (לסטטיסטיקה ולבקרה)
 db.exec(`CREATE TABLE IF NOT EXISTS auto_sends (key TEXT PRIMARY KEY, contact_id INTEGER, kind TEXT, voice_call_id INTEGER, created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
 // תיקים שכבר נסגרו – כל ההוראות שלהם מסומנות כהוסדרו
 db.exec(`UPDATE return_events SET status='resolved', resolved_at=COALESCE(resolved_at,(SELECT resolved_at FROM cases c WHERE c.id = return_events.case_id))

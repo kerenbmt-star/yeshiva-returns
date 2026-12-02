@@ -278,15 +278,17 @@ function recordCommand(callId) {
   if (sttOn()) return `read=${ttsList(...M().toParts(prompt))}=msg,no,voice,he,no,,record,5,180`;
   return `read=${ttsList(...M().toParts(prompt))}=rec,no,record,/${ivrPath()}/rec,${callId},no,yes,no,1,180`;
 }
-// מייל על הודעה קולית שהשאירו (כ-3 דקות אחרי – כדי שהתמלול יספיק להיכנס). מי מקבל: לפי הגדרה email_voicemail
+// מייל על הודעה קולית שהשאירו: נרשם במסד ונשלח כשהתמלול מוכן (או אחרי 15 דקות לכל היותר) – גם אם השרת הופעל מחדש
 function emailVoicemail(table, id, userIds) {
+  if ((getSetting('email_voicemail') || 'both') === 'off') return;
+  db.prepare('INSERT INTO mail_pending (tbl, row_id, user_ids, due_at, created_at) VALUES (?,?,?,?,?)').run(table, id, JSON.stringify(userIds || []), Date.now() + 60e3, Date.now());
+}
+function buildVoicemailMail(table, id, userIds) {
   const mode = getSetting('email_voicemail') || 'both';
   if (mode === 'off') return;
-  setTimeout(() => {
-    try {
       const row = table === 'voice_calls'
-        ? db.prepare('SELECT v.phone, v.transcript, v.transcript_status, v.recording_url, ct.full_name FROM voice_calls v LEFT JOIN contacts ct ON ct.id = v.contact_id WHERE v.id = ?').get(id)
-        : db.prepare('SELECT phone, transcript, transcript_status, recording_url, NULL full_name FROM unknown_messages WHERE id = ?').get(id);
+        ? db.prepare('SELECT v.phone, v.transcript, v.transcript_status, v.recording_url, v.local_file, ct.full_name FROM voice_calls v LEFT JOIN contacts ct ON ct.id = v.contact_id WHERE v.id = ?').get(id)
+        : db.prepare('SELECT phone, transcript, transcript_status, recording_url, local_file, NULL full_name FROM unknown_messages WHERE id = ?').get(id);
       if (!row) return;
       const ids = mode === 'admins' ? admins() : mode === 'handlers' ? userIds : [...admins(), ...userIds];
       const site = (getSetting('site_url') || '').replace(/\/$/, '');
@@ -296,13 +298,54 @@ function emailVoicemail(table, id, userIds) {
       const text = row.transcript ? `מה נאמר בהודעה (תמלול):\n"${row.transcript}"` : (row.transcript_status === 'pending' ? 'התמלול עוד בהכנה – ההקלטה מצורפת למייל.' : 'אין תמלול – ההקלטה מצורפת למייל.');
       const integ = require('./integrations');
       for (const u of db.prepare(`SELECT id, full_name, email FROM users WHERE active = 1 AND email IS NOT NULL AND email <> '' AND id IN (${[...new Set(ids.filter(Boolean))].map(Number).join(',') || 0})`).all()) {
-        integ.queueEmail({ kind: 'voicemail', userId: u.id, toEmail: u.email, subject, attachPath: row.recording_url || null,
-          body: `שלום ${u.full_name},\n\nהתקבלה הודעה קולית חדשה.\n\n• מי: ${name}\n• טלפון: ${row.phone || ''}\n• ההקלטה: מצורפת למייל${row.recording_url ? '' : ' (לא נמצא קובץ)'}\n\n${text}\n\n${site ? `לשמיעה במערכת: ${site}/#/voice\n\n` : ''}בברכה,\n${require('./mailHtml').fromName('voicemail')}` });
+        integ.queueEmail({ kind: 'voicemail', userId: u.id, toEmail: u.email, subject, attachPath: row.local_file ? 'local:' + row.local_file : (row.recording_url || null),
+          body: `שלום ${u.full_name},\n\nהתקבלה הודעה קולית חדשה.\n\n• מי: ${name}\n• טלפון: ${row.phone || ''}\n• ההקלטה: מצורפת למייל${row.local_file || row.recording_url ? '' : ' (לא נמצא קובץ)'}\n\n${text}\n\n${site ? `לשמיעה במערכת: ${site}/#/voice\n\n` : ''}בברכה,\n${require('./mailHtml').fromName('voicemail')}` });
       }
-      integ.flushOutbox().catch(() => {});
-    } catch (e) { console.error('[yemot] voicemail email', e.message); }
-  }, 3 * 60e3);
 }
+// כל דקה: מיילים על הודעות שהגיע זמנם (מחכים לתמלול עד 15 דקות)
+let mailPendingBusy = false;
+function processMailPending() {
+  if (mailPendingBusy) return; mailPendingBusy = true;
+  try {
+    for (const p of db.prepare('SELECT * FROM mail_pending WHERE due_at <= ? ORDER BY id LIMIT 20').all(Date.now())) {
+      const row = db.prepare(`SELECT transcript_status FROM ${p.tbl === 'voice_calls' ? 'voice_calls' : 'unknown_messages'} WHERE id = ?`).get(p.row_id);
+      if (row && row.transcript_status === 'pending' && Date.now() - p.created_at < 15 * 60e3) { db.prepare('UPDATE mail_pending SET due_at = ? WHERE id = ?').run(Date.now() + 60e3, p.id); continue; }
+      db.prepare('DELETE FROM mail_pending WHERE id = ?').run(p.id);
+      let ids = []; try { ids = JSON.parse(p.user_ids || '[]'); } catch (_) { /* */ }
+      try { buildVoicemailMail(p.tbl, p.row_id, ids); } catch (e) { console.error('[yemot] voicemail email', e.message); }
+    }
+    require('./integrations').flushOutbox().catch(() => {});
+  } finally { mailPendingBusy = false; }
+}
+// תמלולים שנתקעו (למשל השרת הופעל מחדש באמצע) – מתחילים מחדש
+const transcribing = new Set();
+function sweepPendingTranscripts() {
+  if (sttMode() !== 'file') return;
+  for (const t of ['voice_calls', 'unknown_messages']) {
+    const rows = db.prepare(`SELECT id, recording_url FROM ${t} WHERE transcript_status = 'pending' AND recording_url IS NOT NULL AND julianday('now','localtime') - julianday(${t === 'voice_calls' ? 'updated_at' : 'created_at'}) BETWEEN 0.0025 AND 2`).all();
+    for (const r of rows) {
+      const k = `${t}-${r.id}`; if (transcribing.has(k)) continue;
+      transcribing.add(k);
+      transcribeRecording(t, r.id, r.recording_url).finally(() => setTimeout(() => transcribing.delete(k), 30 * 60e3));
+    }
+  }
+}
+// חד-פעמי: הודעות מהשעות האחרונות שהמייל עליהן אבד באתחול – נשלחות עכשיו (כשהתמלול מוכן)
+setTimeout(() => { try {
+  if (getSetting('vm_mail_catchup_v1') !== '1') {
+    setSetting('vm_mail_catchup_v1', '1');
+    const ins = db.prepare('INSERT INTO mail_pending (tbl, row_id, user_ids, due_at, created_at) VALUES (?,?,?,?,?)');
+    for (const r of db.prepare("SELECT id FROM unknown_messages WHERE julianday('now','localtime') - julianday(created_at) < 0.25").all()) ins.run('unknown_messages', r.id, '[]', Date.now() + 90e3, Date.now());
+    for (const r of db.prepare("SELECT id, case_ids, case_id FROM voice_calls WHERE status = 'replied' AND recording_url IS NOT NULL AND julianday('now','localtime') - julianday(updated_at) < 0.25").all()) {
+      let cids = []; try { cids = JSON.parse(r.case_ids || '[]'); } catch (_) { cids = [r.case_id]; }
+      const uids = cids.flatMap((cid) => { const c = db.prepare('SELECT assigned_user_id, source_id FROM cases WHERE id = ?').get(cid); return c ? [c.assigned_user_id, ...sourceWorkers(c.source_id)] : []; });
+      ins.run('voice_calls', r.id, JSON.stringify(uids), Date.now() + 90e3, Date.now());
+    }
+  }
+} catch (e) { console.error('[yemot] catchup', e.message); } }, 5000).unref();
+setInterval(() => { try { processMailPending(); } catch (e) { console.error('[yemot] mail pending', e.message); } }, 60e3).unref();
+setInterval(() => { try { sweepPendingTranscripts(); } catch (e) { console.error('[yemot] stt sweep', e.message); } }, 3 * 60e3).unref();
+setTimeout(() => { try { sweepPendingTranscripts(); } catch (_) { /* */ } }, 20e3).unref();
 const savedReply = () => `id_list_message=${ttsList(...M().toParts(M().setting('ivr_record_saved')))}&go_to_folder=hangup`;
 const menuPrompt = (opts) => opts.map((o) => o.text);
 const notifyUsers = (userIds, caseId, msg) => { for (const u of [...new Set(userIds.filter(Boolean))]) db.prepare('INSERT INTO notifications (user_id, case_id, kind, message) VALUES (?,?,?,?)').run(u, caseId, 'voice', msg); };
@@ -520,4 +563,4 @@ function handleIvr(q) {
   return readVar('menu', opts.map((o) => o.digit), [M().setting('ivr_invalid'), ...menuPrompt(opts)]);
 }
 
-module.exports = { sendOne, ivrSecret, ensureSilence, markWarm, coldParts, prepareAudio, uploadAudio, syncIvrIfChanged, sttMode, sweepMissingFiles, configured, testConnection, installIvr, runCampaign, runPersonal, sendPersonal, personalLine, bridgeCalls, downloadFile, handleIvr, ivrPath, ivrSecret, resetToken, normPhone, retranscribe, REC_DIR, call };
+module.exports = { processMailPending, sendOne, ivrSecret, ensureSilence, markWarm, coldParts, prepareAudio, uploadAudio, syncIvrIfChanged, sttMode, sweepMissingFiles, configured, testConnection, installIvr, runCampaign, runPersonal, sendPersonal, personalLine, bridgeCalls, downloadFile, handleIvr, ivrPath, ivrSecret, resetToken, normPhone, retranscribe, REC_DIR, call };
