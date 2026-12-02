@@ -229,8 +229,9 @@ function str(v) {
 const coreKey = (sourceId, extId, chargeDate, amount, chargeItem) => (chargeDate
   ? [sourceId || 0, String(extId || '').trim(), chargeDate, Number(amount || 0).toFixed(2), String(chargeItem || '').trim()].join('|') : null);
 // שומרים את הזהות הבסיסית של חיובים שנמחקים (נקרא ממחיקת תיק / שורה)
-function suppressEvents(events) {
-  const ins = db.prepare('INSERT INTO suppressed_core (core_key) VALUES (?)');
+function suppressEvents(events, at = null) {
+  const ins0 = db.prepare("INSERT INTO suppressed_core (core_key, created_at) VALUES (?, COALESCE(?, datetime('now','localtime')))");
+  const ins = { run: (k) => ins0.run(k, at) };
   const ext = db.prepare('SELECT external_id FROM contacts WHERE id = ?');
   for (const e of events) {
     const c = ext.get(e.contact_id);
@@ -241,18 +242,23 @@ function suppressEvents(events) {
 // חד-פעמי: חיובים שנמחקו לפני השינוי הזה
 try {
   const { getSetting: gs, setSetting: ss } = require('./db');
-  if (gs('suppressed_core_backfill_v1') !== '1') {
-    const rows = db.prepare("SELECT kind, snapshot_json FROM deleted_records WHERE kind IN ('event','case')").all();
-    const evs = [];
-    for (const r of rows) { try { const j = JSON.parse(r.snapshot_json || '{}'); if (r.kind === 'event') evs.push(j); else evs.push(...(j.events || [])); } catch (_) { /* */ } }
-    db.transaction(() => suppressEvents(evs))();
-    ss('suppressed_core_backfill_v1', '1');
+  if (gs('suppressed_core_backfill_v2') !== '1') {
+    const rows = db.prepare("SELECT kind, snapshot_json, created_at FROM deleted_records WHERE kind IN ('event','case') ORDER BY id").all();
+    db.transaction(() => {
+      db.prepare('DELETE FROM suppressed_core').run();
+      for (const r of rows) {
+        let evs = []; try { const j = JSON.parse(r.snapshot_json || '{}'); evs = r.kind === 'event' ? [j] : (j.events || []); } catch (_) { /* */ }
+        suppressEvents(evs, r.created_at);
+      }
+    })();
+    ss('suppressed_core_backfill_v2', '1');
   }
 } catch (e) { console.error('[import] backfill', e.message); }
 
 class DryRun extends Error {}
 // dryRun: בודק בלי לשמור (כמה כפולים / נמחקו בעבר). includeDuplicates: לקלוט גם חיובים שזוהו ככפולים
-async function runImport({ buffer, filename, sheetName, mapping, periodLabel, userId, source, dryRun = false, includeDuplicates = false }) {
+async function runImport({ buffer, filename, sheetName, mapping, periodLabel, userId, source, dryRun = false, includeDuplicates = false, includeDeletedRows = [] }) {
+  const includeDel = new Set((includeDeletedRows || []).map(Number));
   const isReturns = !source || source.kind === 'returns';
   const sheets = await readWorkbook(buffer, filename);
   const sheet = sheets.find((s) => s.name === sheetName) || sheets[0];
@@ -268,7 +274,7 @@ async function runImport({ buffer, filename, sheetName, mapping, periodLabel, us
   const get = (row, f) => (mapping[f] == null || mapping[f] === '' ? null : row[+mapping[f]]);
   const mappedCols = new Set(Object.values(mapping).filter((x) => x !== '' && x != null).map(Number));
 
-  const stats = { rows_deleted: 0, rows_dup_included: 0, rows_total: 0, rows_imported: 0, rows_duplicate: 0, rows_error: 0, cases_created: 0, cases_updated: 0, contacts_created: 0, total_amount: 0, duplicate_amount: 0 };
+  const stats = { rows_deleted: 0, rows_del_included: 0, rows_dup_included: 0, rows_total: 0, rows_imported: 0, rows_duplicate: 0, rows_error: 0, cases_created: 0, cases_updated: 0, contacts_created: 0, total_amount: 0, duplicate_amount: 0 };
   const errors = [];
   const occurrence = new Map(); const coreOcc = new Map();
   const dupList = [], delList = [];
@@ -286,7 +292,8 @@ async function runImport({ buffer, filename, sheetName, mapping, periodLabel, us
     delCheck: db.prepare('SELECT 1 FROM suppressed_keys WHERE dedup_key = ?'),
     coreExisting: db.prepare(`SELECT COUNT(*) n FROM return_events e JOIN contacts c ON c.id = e.contact_id WHERE COALESCE(e.import_id, 0) <> ? AND c.external_id = ?
       AND COALESCE(e.source_id, 0) = ? AND e.charge_date = ? AND printf('%.2f', e.amount) = ? AND COALESCE(e.charge_item, '') = ?`),
-    coreDeleted: db.prepare('SELECT COUNT(*) n FROM suppressed_core WHERE core_key = ?'),
+    coreDeleted: db.prepare('SELECT COUNT(*) n, MAX(created_at) at FROM suppressed_core WHERE core_key = ?'),
+    keyDeletedAt: db.prepare('SELECT created_at FROM suppressed_keys WHERE dedup_key = ?'),
     insEvent: db.prepare(`INSERT INTO return_events (contact_id, case_id, import_id, charge_date, amount, reason, reason_code, reference, bank, branch, account, raw_json, dedup_key,
       source_id, charge_item, payment_method, method_status, expiry) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`),
     insAction: db.prepare('INSERT INTO actions (case_id, user_id, type, text, created_at) VALUES (?,?,?,?,?)'),
@@ -336,18 +343,25 @@ async function runImport({ buffer, filename, sheetName, mapping, periodLabel, us
       let dedupKey = crypto.createHash('sha1').update(base + '#' + occ).digest('hex');
       // זיהוי לפי הזהות הבסיסית: n חיובים זהים בקובץ מול מה שכבר קיים ומה שנמחק
       const ck = coreKey(sourceId, extId, chargeDate, amount, chargeItem);
-      let cOcc = 0, cExist = 0, cDel = 0;
+      let cOcc = 0, cExist = 0, cDel = 0, cDelAt = null;
       if (ck) {
         cOcc = (coreOcc.get(ck) || 0) + 1; coreOcc.set(ck, cOcc);
         cExist = q.coreExisting.get(importId, extId, sourceId, chargeDate, amount.toFixed(2), chargeItem || '').n;
-        cDel = q.coreDeleted.get(ck).n;
+        const d = q.coreDeleted.get(ck); cDel = d.n; cDelAt = d.at;
       }
       const isDup = !!q.dupCheck.get(dedupKey) || (ck && cOcc <= cExist);
-      const isDel = !isDup && (!!q.delCheck.get(dedupKey) || (ck && cOcc <= cExist + cDel));
-      const label = { name: fullName || str(get(row, 'first_name')) || '', ext: extId, amount, date: chargeDate, item: chargeItem || '' };
-      if (isDel) { stats.rows_deleted++; if (delList.length < 50) delList.push(label); return; }
+      const keyDel = q.keyDeletedAt.get(dedupKey);
+      const isDel = !isDup && (!!keyDel || (ck && cOcc <= cExist + cDel));
+      const label = { row: rowNum, name: fullName || '', ext: extId, amount, date: chargeDate, item: chargeItem || '' };
+      if (isDel) {
+        // חיוב שנמחק בעבר – לא נקלט, אלא אם המשתמש סימן אותו במפורש להחזרה
+        stats.rows_deleted++; if (delList.length < 2000) delList.push({ ...label, deleted_at: cDelAt || (keyDel && keyDel.created_at) || null });
+        if (!includeDel.has(rowNum)) return;
+        dedupKey = crypto.createHash('sha1').update(`${base}#${occ}#undel-${importId}-${rowNum}`).digest('hex');
+        stats.rows_del_included++;
+      }
       if (isDup) {
-        stats.rows_duplicate++; stats.duplicate_amount += amount; if (dupList.length < 50) dupList.push(label);
+        stats.rows_duplicate++; stats.duplicate_amount += amount; if (dupList.length < 200) dupList.push(label);
         if (!includeDuplicates) return;
         // המשתמש אישר לקלוט גם כפולים – מפתח ייחודי חדש
         dedupKey = crypto.createHash('sha1').update(`${base}#${occ}#dup-${importId}-${rowNum}`).digest('hex');
@@ -402,7 +416,7 @@ async function runImport({ buffer, filename, sheetName, mapping, periodLabel, us
   let txr;
   try { txr = tx(); } catch (e) {
     if (!(e instanceof DryRun)) throw e;
-    return { dryRun: true, rows_total: stats.rows_total, rows_duplicate: stats.rows_duplicate, duplicate_amount: Math.round(stats.duplicate_amount * 100) / 100, rows_deleted: stats.rows_deleted, rows_new: stats.rows_imported, dupList, delList };
+    return { dryRun: true, rows_dup_included: 0, rows_total: stats.rows_total, rows_duplicate: stats.rows_duplicate, duplicate_amount: Math.round(stats.duplicate_amount * 100) / 100, rows_deleted: stats.rows_deleted, rows_new: stats.rows_imported, dupList, delList };
   }
   const { importId, touched } = txr;
   if (source) {

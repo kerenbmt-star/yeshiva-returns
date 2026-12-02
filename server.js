@@ -1295,12 +1295,12 @@ app.post('/api/import/analyze', P('import'), express.raw({ type: '*/*', limit: '
 }));
 
 app.post('/api/import/commit', P('import'), wrap(async (req, res) => {
-  const { token, sheet, mapping, period_label, dry_run, include_duplicates } = req.body || {};
+  const { token, sheet, mapping, period_label, dry_run, include_duplicates, include_deleted_rows } = req.body || {};
   const up = pendingUploads.get(token);
   if (!up) return bad(res, 'פג תוקף ההעלאה – יש להעלות את הקובץ שוב');
   const src = db.prepare('SELECT * FROM sources WHERE id = ?').get(up.sourceId);
   const result = await importer.runImport({ buffer: up.buffer, filename: up.filename, sheetName: sheet, mapping: mapping || {}, periodLabel: period_label, userId: req.user.id, source: src,
-    dryRun: !!dry_run, includeDuplicates: !!include_duplicates });
+    dryRun: !!dry_run, includeDuplicates: !!include_duplicates, includeDeletedRows: Array.isArray(include_deleted_rows) ? include_deleted_rows.slice(0, 5000) : [] });
   // בדיקה בלבד (לפני הקליטה) – מחזירים כמה כפולים, בלי לשמור ובלי למחוק את הקובץ שהועלה
   if (dry_run) return res.json(result);
   pendingUploads.delete(token);
@@ -1534,22 +1534,6 @@ if (require.main === module) {
     console.log(`מערכת ההחזרות פועלת: http://localhost:${PORT}  (DB: ${DB_PATH})`);
     scheduler.start();
     setTimeout(() => yemot.syncIvrIfChanged(), 5000);
-    // בדיקה (קריאה בלבד): חיובים שנמחקו לפני היום וחזרו בייבוא מאוחר יותר
-    try {
-      const cs = db.prepare("SELECT id, external_id FROM contacts WHERE full_name LIKE '%לוריא%' OR full_name LIKE '%לוריה%'").all();
-      for (const c of cs) {
-        const evs = db.prepare('SELECT id, case_id, source_id, import_id, charge_date, amount, charge_item, method_status, created_at FROM return_events WHERE contact_id = ?').all(c.id);
-        const dels = db.prepare("SELECT kind, created_at, snapshot_json FROM deleted_records WHERE snapshot_json LIKE ?").all(`%"contact_id":${c.id},%`)
-          .map((r) => { let j = {}; try { j = JSON.parse(r.snapshot_json); } catch (_) { /* */ } const ev = r.kind === 'event' ? [j] : (j.events || []);
-            return { kind: r.kind, at: r.created_at, ev: ev.filter((e) => e.contact_id === c.id).map((e) => [e.source_id, e.import_id, e.charge_date, e.amount, e.charge_item, e.method_status, e.created_at]) }; });
-        console.log('[diag-contact]', JSON.stringify({ c: c.id, ext: c.external_id, evs: evs.map((e) => [e.case_id, e.source_id, e.import_id, e.charge_date, e.amount, e.charge_item, e.method_status, e.created_at]), dels }));
-      }
-      console.log('[diag-sources]', JSON.stringify(db.prepare('SELECT s.id, s.name, u.full_name assignee FROM sources s LEFT JOIN users u ON u.id = s.default_assignee_id').all()));
-      console.log('[diag-events-by-import]', JSON.stringify(db.prepare('SELECT import_id, source_id, COUNT(*) n, COUNT(DISTINCT case_id) cases FROM return_events GROUP BY import_id, source_id ORDER BY import_id').all()));
-      console.log('[diag-deleted-by-day]', JSON.stringify(db.prepare("SELECT substr(created_at,1,13) h, kind, COUNT(*) n FROM deleted_records WHERE created_at >= '2026-11-20' GROUP BY h, kind ORDER BY h").all()));
-      console.log('[diag-imports]', JSON.stringify(db.prepare('SELECT id, source_id, filename, created_at, rows_total, rows_imported, rows_duplicate FROM imports ORDER BY id DESC LIMIT 12').all()));
-    } catch (e) { console.error('[diag]', e.message); }
-    try { const r = require('./src/resurrected').find({ before: today() }); console.log('[resurrected]', JSON.stringify({ count: r.list.length, noDate: r.noDate, deletedKeys: r.deletedKeys, list: r.list })); } catch (e) { console.error('[resurrected]', e.message); }
     // שליחה חד-פעמית של דוגמאות קול (כשהמנהל אישר) – לפי משתנה סביבה, פעם אחת לכל ערך
     if (process.env.VOICE_SAMPLES_PHONE && getSetting('voice_samples_sent_for') !== process.env.VOICE_SAMPLES_PHONE) {
       setSetting('voice_samples_sent_for', process.env.VOICE_SAMPLES_PHONE);
