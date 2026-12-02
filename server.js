@@ -1544,6 +1544,9 @@ if (require.main === module) {
             return { kind: r.kind, at: r.created_at, ev: ev.filter((e) => e.contact_id === c.id).map((e) => [e.source_id, e.import_id, e.charge_date, e.amount, e.charge_item, e.method_status, e.created_at]) }; });
         console.log('[diag-contact]', JSON.stringify({ c: c.id, ext: c.external_id, evs: evs.map((e) => [e.case_id, e.source_id, e.import_id, e.charge_date, e.amount, e.charge_item, e.method_status, e.created_at]), dels }));
       }
+      console.log('[diag-sources]', JSON.stringify(db.prepare('SELECT s.id, s.name, u.full_name assignee FROM sources s LEFT JOIN users u ON u.id = s.default_assignee_id').all()));
+      console.log('[diag-events-by-import]', JSON.stringify(db.prepare('SELECT import_id, source_id, COUNT(*) n, COUNT(DISTINCT case_id) cases FROM return_events GROUP BY import_id, source_id ORDER BY import_id').all()));
+      console.log('[diag-deleted-by-day]', JSON.stringify(db.prepare("SELECT substr(created_at,1,13) h, kind, COUNT(*) n FROM deleted_records WHERE created_at >= '2026-11-20' GROUP BY h, kind ORDER BY h").all()));
       console.log('[diag-imports]', JSON.stringify(db.prepare('SELECT id, source_id, filename, created_at, rows_total, rows_imported, rows_duplicate FROM imports ORDER BY id DESC LIMIT 12').all()));
     } catch (e) { console.error('[diag]', e.message); }
     try { const r = require('./src/resurrected').find({ before: today() }); console.log('[resurrected]', JSON.stringify({ count: r.list.length, noDate: r.noDate, deletedKeys: r.deletedKeys, list: r.list })); } catch (e) { console.error('[resurrected]', e.message); }
