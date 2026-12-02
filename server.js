@@ -1546,6 +1546,10 @@ if (require.main === module) {
     }
     // מצב המייל ביומן (בלי כתובות ובלי סיסמאות) – לאבחון
     try {
+      const mask = (e) => String(e || '').replace(/^(.)(.*)(.)@(.)(.*)$/, (m, a, b, c, d, rest) => `${a}${'*'.repeat(Math.min(b.length, 6))}${c}@${d}***${rest.slice(rest.lastIndexOf('.'))}`);
+      console.log('[email] recipients', JSON.stringify(db.prepare("SELECT id, role, email FROM users WHERE active=1 AND email IS NOT NULL AND email<>'' ORDER BY id").all().map((u) => ({ id: u.id, role: u.role, email: mask(u.email) }))));
+    } catch (e) { /* */ }
+    try {
       const out = db.prepare("SELECT status, COUNT(*) n, MAX(created_at) last FROM email_outbox GROUP BY status").all();
       const errs = db.prepare("SELECT substr(error,1,160) e, created_at FROM email_outbox WHERE error IS NOT NULL ORDER BY id DESC LIMIT 3").all();
       console.log('[email] status', JSON.stringify({ provider: getSetting('email_provider') || '', gas_url: !!getSetting('gas_url'), smtp_host: !!getSetting('smtp_host'), from: !!getSetting('smtp_from'), enabled: getSetting('email_enabled'),
