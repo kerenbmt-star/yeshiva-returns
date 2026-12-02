@@ -17,9 +17,9 @@ const workDayOK = (d = new Date()) => d.getDay() <= 4; // א'–ה'
 // התראה אחת לכל מפתח; מייל נוצר רק כשההתראה חדשה
 function notify(userId, caseId, kind, message, dedupKey, emailBody) {
   const r = db.prepare('INSERT OR IGNORE INTO notifications (user_id, case_id, kind, message, dedup_key) VALUES (?,?,?,?,?)').run(userId, caseId, kind, message, dedupKey);
-  if (r.changes && userId && emailBody !== false) {
+  if (r.changes && userId && emailBody !== false && require('./mailRules').mailOn(kind)) {
     const u = db.prepare('SELECT full_name, email FROM users WHERE id = ? AND active = 1').get(userId);
-    if (u && u.email) queueEmail({ userId, toEmail: u.email, subject: message.split('\n')[0].slice(0, 90), body: `שלום ${u.full_name},\n\n${emailBody || message}\n\nבברכה,\n${getSetting('org_name')}` });
+    if (u && u.email) queueEmail({ userId, toEmail: u.email, subject: message.split('\n')[0].slice(0, 90), body: `שלום ${u.full_name},\n\n${emailBody || message}\n\nבברכה,\n${getSetting('email_from_name') || getSetting('org_name')}`, kind });
   }
   return r.changes;
 }
@@ -134,7 +134,7 @@ function runReminders(force = false) {
   }
 
   // 8. סיכום שבועי למנהל – יום שישי
-  if (d.getDay() === 5 || force) {
+  if (d.getDay() === (+(getSetting('mail_weekly_day') ?? 5) || 0) || force) {
     const rows = db.prepare(`SELECT COALESCE(s.name,'ללא סוג') name, u.full_name worker,
         SUM(CASE WHEN c.status IN ${OPEN} THEN 1 ELSE 0 END) open_n,
         SUM(CASE WHEN c.status = 'resolved' AND c.resolved_at >= date(?, '-7 day') THEN 1 ELSE 0 END) done_week
@@ -151,6 +151,7 @@ async function tick() {
   try {
     runReminders();
     require('./automations').runAll();
+    try { require('./mailRules').runAll(); } catch (e) { console.error('[mailRules]', e.message); }
     try { require('./yemot').sweepMissingFiles(); } catch (_) { /* */ } // תזכורות, הודעה חודשית, תוקף – מכניסים לתור; השליחה בחלון השליחה
     await flushOutbox();
     await processCallQueue();

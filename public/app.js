@@ -401,7 +401,7 @@ async function renderCase(id) {
           <div class="field"><label>תאריך מעקב הבא</label><div class="row"><input type="date" id="fu" value="${esc(c.next_followup_date || '')}" style="width:auto" ${closed ? 'disabled' : ''}><button class="btn sm" id="saveFu" ${closed ? 'disabled' : ''}>עדכון</button></div></div>
           <div class="field"><label>טיפול אחרון</label><div>${c.last_action_at ? fdate(c.last_action_at) : '<span class="muted">טרם בוצע טיפול</span>'}</div></div>
           <hr style="border:0;border-top:1px solid var(--border)">
-          ${can('send_voice') ? `<button class="btn" id="autoCall" ${closed ? 'disabled' : ''}>שליחת הודעה קולית</button>` : ''}
+          ${can('send_voice') ? `<button class="btn" id="autoCall" ${closed ? 'disabled' : ''}>שליחת הודעה קולית</button> <button class="btn" id="hearCase" ${closed ? 'disabled' : ''} title="הטלפון שלך יצלצל ותשמע בדיוק מה האדם יקבל">🎧 לשמוע בטלפון שלי</button>` : ''}
           ${calls.length ? `<div class="small muted" style="margin-top:6px">${calls.map((q) => `${fdate(q.created_at)} – <span class="ltr">${esc(q.phone)}</span> – ${esc(VOICE_ST[q.status] || q.status)}${q.digit_pressed ? ' – הקיש ' + esc(q.digit_pressed) : ''}`).join('<br>')}</div>` : ''}
         </div>
         ${can('delete') ? '<div class="card"><h2>מחיקה</h2><p class="small muted">למחיקת תיק שנוצר בטעות. כל השורות, השיחות וההיסטוריה שלו נמחקות.</p><button class="btn danger" id="delCase">מחיקת התיק כולו</button></div>' : ''}
@@ -507,6 +507,7 @@ async function renderCase(id) {
   document.getElementById('saveFu').onclick = async () => {
     try { await api('POST', `/api/cases/${id}/followup`, { followup_date: document.getElementById('fu').value || null }); toast('תאריך המעקב עודכן'); reload(); } catch (err) { toast(err.message, true); }
   };
+  { const hc = document.getElementById('hearCase'); if (hc) hc.onclick = () => hearOnMyPhone(c.contact_id, c.id); }
   if (document.getElementById('autoCall')) document.getElementById('autoCall').onclick = async () => {
     const phones = [ct.phone1, ct.phone2, ct.phone3].filter(Boolean);
     if (!phones.length) return toast('אין מספר טלפון לאדם זה', true);
@@ -751,6 +752,18 @@ function askImportChoices(chk) {
     new MutationObserver(() => { if (!bg.isConnected) fin(null); }).observe(document.body, { childList: true });
   });
 }
+// מצנתק אליי בדיוק את ההודעה שהאדם יקבל – כדי לשמוע לפני ששולחים / לפני שעורכים את הנוסח
+function hearOnMyPhone(contactId, caseId) {
+  const m = modal(`<h2>🎧 לשמוע בטלפון שלי</h2><p class="small">הטלפון שלך יצלצל ותשמע <b>בדיוק</b> את ההודעה שהאדם הזה יקבל – עם השם שלו, הסכומים והתפריט. לאדם עצמו לא נשלח כלום.</p>
+    <p class="small muted">רוצה לשנות את הנוסח? הגדרות ← 🗣️ ניהול הודעות קוליות. שיחה קצרה – יחידות בודדות.</p>
+    <div class="field"><label>הטלפון שלך</label><input type="tel" name="phone" value="${esc(state.vmPhone || (state.me && state.me.phone) || '')}" placeholder="05X-XXXXXXX"></div>
+    <div class="modal-actions"><button class="btn primary" id="ok">📞 התקשרו אליי</button><button class="btn" data-close>ביטול</button></div>`);
+  m.querySelector('#ok').onclick = async () => {
+    const phone = m.querySelector('[name=phone]').value;
+    try { const r = await api('POST', `/api/people/${contactId}/voice/self`, { phone, case_id: caseId || null }); state.vmPhone = phone; m.remove(); toast(r.window && r.window.now ? 'הטלפון יצלצל בעוד רגע' : (r.window ? r.window.label : 'נשלח')); }
+    catch (err) { toast(err.message, true); }
+  };
+}
 async function voiceApproval(importId) {
   const box = document.getElementById('voiceApprove');
   if (!box || !importId) return;
@@ -954,6 +967,52 @@ async function renderSettings() {
       <div class="status-line"><span class="badge ${s.google_client_id ? 'pill-ok' : 'pill-off'}">${s.google_client_id ? 'פעיל' : 'לא פעיל'}</span><span><b>כניסה עם חשבון גוגל</b> – ${s.google_client_id ? 'מופיע במסך הכניסה.' : 'צריך "מזהה לקוח" מגוגל (פעם אחת).'}</span></div>
       ${inp('google_client_id', 'מזהה לקוח של Google (Client ID – מסתיים ב-apps.googleusercontent.com)')}
     </div>
+    <div class="card"><h2>📬 מתי לשלוח מייל</h2>
+      <div class="notice ${s.mail_test_mode === '0' ? 'ok' : 'warn'}">${s.mail_test_mode === '0' ? 'המיילים נשלחים לנמענים האמיתיים.' : '<b>מצב בדיקה פעיל:</b> כל המיילים מגיעים רק אליך (המנהל), עם ציון למי היו אמורים להגיע. כשהכל נראה טוב – לכבות כאן.'}</div>
+      <div class="grid3">
+        ${sel('mail_test_mode', 'מצב בדיקה', [['1', 'פעיל – הכל מגיע רק אליי'], ['0', 'כבוי – שולחים לנמענים האמיתיים']])}
+        ${inp('mail_daily_limit', 'מקסימום מיילים ביום (Gmail: עד 100)', 'number', 'min="1" max="500" placeholder="90"')}
+        ${sel('mail_shabbat', 'שבת וחג', [['1', 'לא לשלוח – לחכות לאחרי'], ['0', 'לשלוח כרגיל']])}
+        ${inp('email_from_name', 'שם השולח')}
+      </div>
+      <h3>👷 לעובדים</h3>
+      <div class="grid3">
+        ${sel('mail_morning', 'סיכום בוקר "היום שלך"', [['1', 'כן'], ['0', 'לא']])}
+        ${sel('mail_nudge', 'צהריים: "עוד לא דיברת היום עם..."', [['1', 'כן'], ['0', 'לא']])}
+        ${sel('mail_stale', 'תיקים שלא טופלו / תיק חדש בלי קשר', [['1', 'כן'], ['0', 'לא']])}
+        ${inp('stale_days', 'תיק בטיפול שלא טופל – אחרי X ימים', 'number', 'min="1" max="60" placeholder="7"')}
+        ${sel('mail_urgent', 'עבר מועד שיחה שנקבע עם שעה', [['1', 'כן'], ['0', 'לא']])}
+        ${sel('mail_new_case', 'קיבל תיקים חדשים (ייבוא / העברה)', [['1', 'כן'], ['0', 'לא']])}
+        ${sel('mail_callback', 'אדם לחץ לעבור למשרד', [['1', 'כן'], ['0', 'לא']])}
+      </div>
+      <p class="small muted">השעות (בוקר, צהריים, דחוף) והימים לתיק חדש – בכרטיס "שעות התזכורות" בקטגוריה 🤖 אוטומציות ותזכורות. מייל על הודעה קולית – בכרטיס למטה.</p>
+      <h3>👔 למנהל</h3>
+      <div class="grid3">
+        ${sel('mail_admin_daily', 'דשבורד יומי בבוקר', [['1', 'כן'], ['0', 'לא']])}
+        ${sel('mail_weekly', 'סיכום שבועי', [['1', 'כן'], ['0', 'לא']])}
+        ${sel('mail_weekly_day', 'באיזה יום – הסיכום השבועי', [['5', 'שישי'], ['0', 'ראשון'], ['4', 'חמישי']])}
+        ${sel('mail_escalation', 'הסלמה: תיקים באיחור', [['1', 'כן'], ['0', 'לא']])}
+        ${sel('mail_worker_alert', 'עובד עם הרבה תיקים בלי טיפול', [['1', 'כן'], ['0', 'לא']])}
+        ${inp('mail_worker_alert_min', 'מכמה תיקים להתריע', 'number', 'min="1" max="100" placeholder="5"')}
+        ${inp('mail_worker_alert_days', 'תיק בלי טיפול – אחרי X ימים', 'number', 'min="1" max="60" placeholder="5"')}
+        ${sel('mail_failures', 'תקלות (שיחות שנכשלו, ייבוא, ימות המשיח)', [['1', 'כן'], ['0', 'לא']])}
+      </div>
+    </div>
+    <div class="card"><h2>📨 מיילים לאנשים שחזרה להם הוראת קבע</h2>
+      <p class="small muted">נשלח רק למי שיש לו כתובת מייל במערכת (מהקובץ או בעריכה בכרטיס שלו). מתחיל כבוי – מומלץ להדליק כשמצב הבדיקה פעיל, לבדוק איך זה נראה, ורק אז לכבות את מצב הבדיקה.
+        במלל אפשר להשתמש ב: <b>[שם] [פירוט] [סכום] [מוסד] [טלפון] [תוקף]</b>.</p>
+      <div class="grid3">
+        ${sel('mail_contact_return', 'מייל כשנפתח לו תיק (אחרי ייבוא)', [['0', 'לא'], ['1', 'כן']])}
+        ${sel('mail_contact_reminder', 'תזכורת אם לא הסדיר', [['0', 'לא'], ['1', 'כן']])}
+        ${sel('mail_contact_expiry', 'לפני שתוקף אמצעי התשלום מסתיים', [['0', 'לא'], ['1', 'כן']])}
+        ${inp('mail_contact_reminder_days', 'תזכורת – כל X ימים', 'number', 'min="1" max="60" placeholder="7"')}
+        ${inp('mail_contact_reminder_max', 'מקסימום תזכורות', 'number', 'min="1" max="10" placeholder="2"')}
+        ${inp('mail_contact_expiry_days', 'תוקף – כמה ימים לפני', 'number', 'min="1" max="90" placeholder="30"')}
+      </div>
+      ${[['return', 'מייל ראשון (תיק חדש)'], ['reminder', 'תזכורת'], ['expiry', 'תוקף מסתיים']].map(([k, l]) => `<details style="margin-top:8px"><summary><b>נוסח: ${l}</b></summary>
+        ${inp('mail_contact_' + k + '_subject', 'נושא')}
+        <div class="field"><label>תוכן</label><textarea name="mail_contact_${k}_body" rows="8">${esc(s['mail_contact_' + k + '_body'] || '')}</textarea></div></details>`).join('')}
+    </div>
     <div class="card"><h2>מיילים על הודעות קוליות</h2>
       <p class="small muted">כשמישהו משאיר הודעה קולית, נשלח מייל עם השם, הטלפון והתמלול, וקישור לשמיעת ההקלטה (כ-3 דקות אחרי, כדי שהתמלול יספיק להיכנס).
         המייל נשלח לכתובת שמופיעה אצל כל עובד במסך "עובדים". כדי שזה יעבוד בפועל צריך שירות מייל מחובר (למטה).</p>
@@ -1124,7 +1183,7 @@ const SET_CATS = [
   ['autopage', '📋 מצב התזכורות והרצה', null, '#/settings/automation'],
   ['stt', '🎙️ תמלול', ['תמלול']],
   ['security', '🔑 כניסה ואבטחה', ['דרכי כניסה', 'אבטחה']],
-  ['mail', '✉️ מייל', ['שירות מייל', 'SMTP', 'Gmail', 'מיילים על הודעות']],
+  ['mail', '✉️ מייל', ['שירות מייל', 'SMTP', 'Gmail', 'מיילים על הודעות', 'מתי לשלוח מייל', 'מיילים לאנשים']],
   ['import', '📥 ייבוא קבצים', ['ייבוא קבצים']],
   ['backup', '💾 גיבוי וייצוא', ['גיבוי וייצוא']],
 ];
@@ -1725,7 +1784,8 @@ async function renderPerson(id) {
     </div>
     ${d.preview && d.preview.count && can('send_voice') ? `<div class="card" style="border:2px solid var(--primary)">
       <div class="row" style="justify-content:space-between"><h2 style="margin:0">📞 הודעה קולית אחת על כל מה שפתוח (${d.preview.count} הוראות · ${money(d.preview.total)})</h2>
-      <button class="btn primary" id="pSend" ${[ct.phone1, ct.phone2, ct.phone3].some(Boolean) ? '' : 'disabled title="אין טלפון"'}>שליחת הודעה קולית עכשיו</button></div>
+      <button class="btn primary" id="pSend" ${[ct.phone1, ct.phone2, ct.phone3].some(Boolean) ? '' : 'disabled title="אין טלפון"'}>שליחת הודעה קולית עכשיו</button>
+      <button class="btn" id="pHear" title="הטלפון שלך יצלצל ותשמע בדיוק מה האדם יקבל">🎧 לשמוע בטלפון שלי</button></div>
       <p class="small muted" style="margin:10px 0 4px">זה מה שהוא ישמע:</p><div style="background:var(--surface-2);border-radius:8px;padding:12px;white-space:pre-wrap">${esc(d.preview.text)}</div>
       ${d.preview.queued ? '<p class="small" style="color:var(--warn);margin:8px 0 0">כבר יש לו הודעה שממתינה לשליחה.</p>' : ''}</div>` : ''}
     <div class="card"><h2>התיקים שלו – עריכה מהירה (${d.cases.length})</h2><div class="table-wrap"><table><thead><tr><th>סוג קובץ</th><th class="num">סכום</th><th>סטטוס</th><th>מטפל</th><th>מעקב הבא</th><th>פעולות</th></tr></thead><tbody>
@@ -1761,6 +1821,7 @@ async function renderPerson(id) {
       <div class="modal-actions"><button class="btn primary" id="ok">שמירה</button><button class="btn" data-close>ביטול</button></div>`, 'wide');
     m.querySelector('#ok').onclick = async () => { try { await api('PUT', `/api/contacts/${ct.id}`, formData(m)); m.remove(); toast('נשמר'); reloadP(); } catch (err) { toast(err.message, true); } };
   };
+  const ph2 = document.getElementById('pHear'); if (ph2) ph2.onclick = () => hearOnMyPhone(id);
   const ps = document.getElementById('pSend');
   if (ps) ps.addEventListener('click', async () => {
     if (!confirm(`לשלוח ל${ct.full_name} הודעה קולית אחת על ${d.preview.count} הוראות?`)) return;

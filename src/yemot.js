@@ -33,6 +33,7 @@ async function call(method, params = {}, retry = true) {
         setSetting('yemot_mfa_alert_at', String(Date.now()));
         for (const u of db.prepare("SELECT id FROM users WHERE role='admin' AND active=1").all())
           db.prepare("INSERT INTO notifications (user_id, case_id, kind, message) VALUES (?, NULL, 'escalation', ?)").run(u.id, 'ימות המשיח חסמו את החיבור ודורשים אימות דו-שלבי. ייתכן ששיחות לא יוצאות. יש ליצור "מפתח API" באתר ימות המשיח ולהכניס אותו בהגדרות.');
+        try { require('./mailRules').alertAdmins('תקלה: ימות המשיח חסמו את החיבור', 'ימות המשיח דורשים אימות דו-שלבי, וייתכן ששיחות לא יוצאות. יש ליצור "מפתח API" באתר ימות המשיח ולהכניס אותו בהגדרות של המערכת.'); } catch (_) { /* */ }
       }
       throw new Error('ימות המשיח דורשים אימות דו-שלבי – יש ליצור מפתח API באתר ימות המשיח');
     }
@@ -293,7 +294,7 @@ function emailVoicemail(table, id, userIds) {
       const text = row.transcript ? `מה הוא אמר (תמלול):\n"${row.transcript}"` : (row.transcript_status === 'pending' ? 'התמלול עוד בהכנה – אפשר לשמוע את ההקלטה במערכת.' : 'אין תמלול – אפשר לשמוע את ההקלטה במערכת.');
       const integ = require('./integrations');
       for (const u of db.prepare(`SELECT id, full_name, email FROM users WHERE active = 1 AND email IS NOT NULL AND email <> '' AND id IN (${[...new Set(ids.filter(Boolean))].map(Number).join(',') || 0})`).all()) {
-        integ.queueEmail({ userId: u.id, toEmail: u.email, subject: `הודעה קולית חדשה – ${row.full_name || row.phone || ''}`,
+        integ.queueEmail({ kind: 'voicemail', userId: u.id, toEmail: u.email, subject: `הודעה קולית חדשה – ${row.full_name || row.phone || ''}`,
           body: `שלום ${u.full_name},\n\nהתקבלה הודעה קולית חדשה מ${who}.\n\n${text}\n\n${site ? `לשמיעת ההקלטה: ${site}/#/voice\n\n` : ''}בברכה,\n${getSetting('org_name') || ''}` });
       }
       integ.flushOutbox().catch(() => {});
@@ -504,6 +505,13 @@ function handleIvr(q) {
     for (const c of (target.length ? target : cases)) {
       db.prepare("INSERT INTO actions (case_id, type, text, created_at) VALUES (?, 'auto_call', ?, ?)").run(c.id, `עבר לשיחה עם ${pick.to_label || 'משרדי ' + name} (${pick.phone})`, ts);
       notifyUsers([c.assigned_user_id, ...sourceWorkers(c.source_id)], c.id, `${v.full_name || ''} הועבר בטלפון למשרדי ${name}`);
+      try {
+        const MR = require('./mailRules');
+        for (const uid of [...new Set([c.assigned_user_id, ...sourceWorkers(c.source_id)].filter(Boolean))]) {
+          MR.toUser(db.prepare('SELECT id, full_name, email FROM users WHERE id = ? AND active = 1').get(uid), 'callback', `${v.full_name || ''} ביקש לדבר עם המשרד`,
+            `${v.full_name || ''} (${v.phone || ''}) שמע את ההודעה הקולית ולחץ לעבור למשרדי ${name}.\nאם לא הספקתם לענות – כדאי לחזור אליו.`);
+        }
+      } catch (e) { console.error('[mail callback]', e.message); }
     }
     return `id_list_message=${ttsList(pick.transfer)}&routing=${pick.phone}`;
   }

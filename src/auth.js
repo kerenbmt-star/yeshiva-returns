@@ -42,7 +42,7 @@ function destroySession(req, res) {
 function loadUser(req, _res, next) {
   const t = parseCookies(req)[COOKIE];
   if (t) {
-    const row = db.prepare(`SELECT u.id, u.full_name, u.username, u.email, u.role, u.active, u.permissions_json, s.expires_at, s.via session_via, s.created_at session_created FROM sessions s
+    const row = db.prepare(`SELECT u.id, u.full_name, u.username, u.email, u.phone, u.role, u.active, u.permissions_json, s.expires_at, s.via session_via, s.created_at session_created FROM sessions s
       JOIN users u ON u.id = s.user_id WHERE s.token = ?`).get(t);
     if (row && row.active && new Date(row.expires_at) > new Date()) req.user = row;
   }

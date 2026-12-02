@@ -52,17 +52,28 @@ async function testEmail(to) {
 }
 
 // יצירת טיוטת מייל בתיבת היוצא. נשלחת בפועל רק אם המייל פעיל.
-function queueEmail({ userId, toEmail, subject, body }) {
-  return db.prepare('INSERT INTO email_outbox (to_user_id, to_email, subject, body) VALUES (?,?,?,?)').run(userId || null, toEmail || null, subject, body).lastInsertRowid;
+function queueEmail({ userId, toEmail, subject, body, kind = null, contactId = null }) {
+  return db.prepare('INSERT INTO email_outbox (to_user_id, to_email, subject, body, kind, contact_id) VALUES (?,?,?,?,?,?)').run(userId || null, toEmail || null, subject, body, kind, contactId || null).lastInsertRowid;
 }
 
 async function flushOutbox() {
   if (emailStatus().state !== 'active') return { sent: 0, skipped: 'email_not_active' };
-  const rows = db.prepare("SELECT * FROM email_outbox WHERE status IN ('draft','queued') AND to_email IS NOT NULL AND to_email <> '' LIMIT 50").all();
+  // שבת וחג – המיילים ממתינים ויוצאים אחרי (אם הוגדר)
+  if (getSetting('mail_shabbat') !== '0' && require('./calendar').status().blocked) return { sent: 0, skipped: 'shabbat' };
+  // מגבלה יומית (ב-Gmail עד 100 ביום)
+  const limit = Math.max(1, +(getSetting('mail_daily_limit') || 90));
+  const sentToday = db.prepare("SELECT COUNT(*) n FROM email_outbox WHERE status = 'sent' AND substr(sent_at,1,10) = date('now','localtime')").get().n;
+  if (sentToday >= limit) return { sent: 0, skipped: 'daily_limit' };
+  // מצב בדיקה: כל המיילים מגיעים רק למנהל, עם ציון למי היו אמורים להגיע
+  const testMode = getSetting('mail_test_mode') !== '0';
+  const adminMail = testMode ? (db.prepare("SELECT email FROM users WHERE role='admin' AND active=1 AND email IS NOT NULL AND email<>'' ORDER BY id LIMIT 1").get() || {}).email : null;
+  if (testMode && !adminMail) return { sent: 0, skipped: 'test_mode_no_admin_email' };
+  const rows = db.prepare("SELECT * FROM email_outbox WHERE status IN ('draft','queued') AND to_email IS NOT NULL AND to_email <> '' ORDER BY id LIMIT ?").all(Math.min(50, limit - sentToday));
   let sent = 0;
   for (const r of rows) {
     try {
-      await sendMail(r.to_email, r.subject, r.body);
+      if (testMode) await sendMail(adminMail, `[בדיקה – היה נשלח אל ${r.to_email}] ${r.subject}`, `⚠️ מצב בדיקה: המייל הזה היה נשלח אל ${r.to_email}. כדי שיישלח באמת – לכבות "מצב בדיקה" בהגדרות ← מייל.\n\n──────────\n\n${r.body}`);
+      else await sendMail(r.to_email, r.subject, r.body);
       db.prepare("UPDATE email_outbox SET status='sent', sent_at=?, error=NULL WHERE id=?").run(now(), r.id);
       console.log('[email] sent', r.id, String(r.subject || '').slice(0, 60));
       sent++;

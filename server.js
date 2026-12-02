@@ -436,11 +436,22 @@ function assign(caseId, toUserId, byUserId, note) {
   return true;
 }
 
+// מייל לעובד שקיבל תיקים (העברה / שיוך) – אם הופעל בהגדרות
+function mailAssigned(toUserId, caseIds, byUser) {
+  if (!toUserId || !caseIds.length || toUserId === byUser.id) return;
+  const u = db.prepare('SELECT id, full_name, email FROM users WHERE id = ? AND active = 1').get(toUserId);
+  const names = caseIds.slice(0, 20).map((id) => (db.prepare('SELECT ct.full_name, ct.phone1 FROM cases c JOIN contacts ct ON ct.id = c.contact_id WHERE c.id = ?').get(id) || {}))
+    .map((c) => `• ${c.full_name || ''}${c.phone1 ? ' – ' + c.phone1 : ''}`).join('\n');
+  const site = (getSetting('site_url') || '').replace(/\/$/, '');
+  require('./src/mailRules').toUser(u, 'new_case', `${byUser.full_name} העביר אליך ${caseIds.length === 1 ? 'תיק' : caseIds.length + ' תיקים'}`,
+    `${byUser.full_name} העביר אליך ${caseIds.length === 1 ? 'תיק' : caseIds.length + ' תיקים'}:\n${names}${caseIds.length > 20 ? `\n...ועוד ${caseIds.length - 20}` : ''}${site ? `\n\nלמסך "היום שלי": ${site}/#/today` : ''}`);
+}
 app.post('/api/cases/:id/assign', P('assign'), (req, res) => {
   const id = +req.params.id;
   const to = req.body.user_id ? +req.body.user_id : null;
   if (to && !db.prepare('SELECT 1 FROM users WHERE id = ? AND active = 1').get(to)) return bad(res, 'העובד לא נמצא');
   db.transaction(() => assign(id, to, req.user.id, req.body.note))();
+  mailAssigned(to, [id], req.user);
   res.json({ ok: true });
 });
 
@@ -468,6 +479,7 @@ app.post('/api/cases/bulk-assign', P('assign'), (req, res) => {
   const to = user_id ? +user_id : null;
   let n = 0;
   db.transaction(() => { for (const id of case_ids) if (assign(+id, to, req.user.id, 'שיוך מרוכז')) n++; })();
+  if (n) mailAssigned(to, case_ids.map(Number), req.user);
   res.json({ ok: true, updated: n });
 });
 
@@ -741,6 +753,26 @@ app.post('/api/people/:id/voice', P('send_voice'), (req, res) => {
   if (!r.id) return bad(res, { already_queued: 'כבר יש הודעה לאדם זה שממתינה לשליחה', nothing_open: 'אין הוראות פתוחות לאדם זה', no_phone: 'אין מספר טלפון לאדם זה' }[r.skipped] || 'לא נשלח: ' + r.skipped);
   sendNow();
   res.json({ ok: true, count: r.count, window: sendWindow() });
+});
+
+// "לשמוע בטלפון שלי": ההודעה המדויקת שהאדם הזה יקבל (עם השם שלו והפרטים שלו) – מושמעת לטלפון של המשתמש, בלי לשלוח לאדם ובלי לתעד אצלו
+app.post('/api/people/:id/voice/self', P('send_voice'), (req, res) => {
+  const b = req.body || {};
+  const phone = yemot.normPhone(b.phone || req.user.phone);
+  if (!/^0\d{8,9}$/.test(phone)) return bad(res, 'צריך את מספר הטלפון שלך');
+  const cal = require('./src/calendar').status(); if (cal.blocked) return bad(res, `עכשיו ${cal.reason} – לא מתקשרים.`);
+  const sc = scope(req.user);
+  const ids = b.case_id ? [+b.case_id] : db.prepare(`SELECT c.id FROM cases c WHERE c.contact_id = ? AND c.status IN ('new','in_progress','waiting') AND ${sc.sql}`).all(+req.params.id, ...sc.params).map((r) => r.id);
+  if (!ids.length) return bad(res, 'אין לאדם זה הוראות פתוחות');
+  const m = MSG.buildMessage(+req.params.id, { caseIds: ids, trigger: 'manual' });
+  if (!m || !m.parts || !m.parts.length) return bad(res, 'אין הודעה להשמיע');
+  const menu = MSG.buildMenu(m.sourceIds || []);
+  const w = warmupCase(); const ts = now();
+  const id = db.prepare(`INSERT INTO voice_calls (case_id, contact_id, phone, message_text, parts_json, event_ids, case_ids, menu_json, trigger, status, created_by, created_at, updated_at)
+    VALUES (?,?,?,?,?, '[]', '[]', ?, 'warmup', 'queued', ?, ?, ?)`).run(w.caseId, w.contactId, phone, `[השמעה לעצמי] ${m.text}`, JSON.stringify(m.parts), JSON.stringify(menu), req.user.id, ts, ts).lastInsertRowid;
+  if (!req.user.phone) db.prepare('UPDATE users SET phone = ? WHERE id = ?').run(phone, req.user.id);
+  sendNow();
+  res.json({ ok: true, id, window: sendWindow() });
 });
 
 // ---------- דוח מסודר להדפסה / PDF ----------
@@ -1307,7 +1339,9 @@ app.post('/api/import/commit', P('import'), wrap(async (req, res) => {
   if (dry_run) return res.json(result);
   pendingUploads.delete(token);
   // הודעה לאחראי על התיקים החדשים
-  if (src && src.default_assignee_id && result.cases_created) {
+  // מייל לאנשים עם תיק חדש (אם הופעל בהגדרות)
+  try { require('./src/mailRules').onImport(result.newCaseIds); } catch (e) { console.error('[mail import]', e.message); }
+  if (src && src.default_assignee_id && result.cases_created && require('./src/mailRules').mailOn('new_case')) {
     const txt = `נכנסו ${result.cases_created} תיקים חדשים ב"${src.name}"${src.kind === 'returns' ? ` בסך ₪${result.total_amount.toLocaleString('he-IL')}` : ''}`;
     db.prepare('INSERT INTO notifications (user_id, kind, message) VALUES (?,?,?)').run(src.default_assignee_id, 'import', txt);
     const u = db.prepare('SELECT full_name, email FROM users WHERE id = ?').get(src.default_assignee_id);
@@ -1328,11 +1362,12 @@ app.get('/api/imports', (req, res) => {
 
 // ---------- הגדרות ----------
 const TEXT_KEYS = Object.keys(MSG.DEFAULTS);
-const SETTING_KEYS = [...TEXT_KEYS, 'gas_url', 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
+const SETTING_KEYS = [...TEXT_KEYS, 'mail_test_mode', 'mail_daily_limit', 'mail_shabbat', 'mail_weekly_day', 'mail_worker_alert_days', 'mail_worker_alert_min', 'mail_contact_reminder_days', 'mail_contact_reminder_max', 'mail_contact_expiry_days', 'mail_morning', 'mail_nudge', 'mail_urgent', 'mail_stale', 'mail_new_case', 'mail_callback', 'mail_admin_daily', 'mail_weekly', 'mail_escalation', 'mail_worker_alert', 'mail_failures', 'mail_contact_return', 'mail_contact_reminder', 'mail_contact_expiry', 'mail_contact_return_subject', 'mail_contact_return_body', 'mail_contact_reminder_subject', 'mail_contact_reminder_body', 'mail_contact_expiry_subject', 'mail_contact_expiry_body', 'email_from_name', 'gas_url', 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
   'office_phone', 'part_pause', 'show_hebrew_dates', 'accent_color', 'admin_home', 'session_days', 'daily_call_limit', 'retry_unanswered_hours', 'retry_unanswered_max', 'min_days_between_auto', 'warm_check', 'callback_same_minutes', 'google_client_id', 'shabbat_stop_minutes', 'shabbat_resume', 'block_chol_hamoed', 'block_tisha_bav', 'tts_rate', 'tts_voice', 'google_tts_key', 'google_tts_voice', 'transcription_mode', 'stt_openai_key', 'stt_openai_model', 'tab_icons', 'yemot_system', 'yemot_password', 'yemot_template_id', 'yemot_ivr_path', 'yemot_caller_id', 'nedarim_target', 'email_provider', 'brevo_api_key', 'email_from_name', 'new_contact_days', 'escalate_days', 'morning_hour', 'nudge_hour', 'urgent_hours', 'org_name', 'stale_days', 'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_pass', 'smtp_from', 'phone_provider', 'phone_api_url', 'phone_api_key', 'phone_caller_id', 'phone_message'];
 app.get('/api/settings', auth.requireAdmin, (req, res) => {
   const out = {};
   for (const k of SETTING_KEYS) out[k] = getSetting(k);
+  for (const [k, v] of Object.entries(require('./src/mailRules').TPL)) if (!out[k]) out[k] = v;
   if (!getSetting('gas_secret')) setSetting('gas_secret', crypto.randomBytes(12).toString('hex'));
   out.gas_secret = getSetting('gas_secret');
   out.smtp_pass = out.smtp_pass ? '********' : '';
