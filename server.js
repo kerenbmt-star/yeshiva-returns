@@ -1538,6 +1538,12 @@ if (require.main === module) {
     console.log(`מערכת ההחזרות פועלת: http://localhost:${PORT}  (DB: ${DB_PATH})`);
     scheduler.start();
     setTimeout(() => yemot.syncIvrIfChanged(), 5000);
+    // חד-פעמי (בקשת המנהל): הודבקה כתובת Gmail אבל השירות נשאר Brevo בלי מפתח – עוברים ל-Gmail ושולחים מייל בדיקה למנהל
+    if (getSetting('gas_url') && getSetting('email_provider') !== 'gas' && !getSetting('brevo_api_key') && getSetting('gas_autoswitch_v1') !== '1') {
+      setSetting('gas_autoswitch_v1', '1'); setSetting('email_provider', 'gas');
+      const a = db.prepare("SELECT email FROM users WHERE role='admin' AND active=1 AND email IS NOT NULL AND email<>'' ORDER BY id LIMIT 1").get();
+      if (a) setTimeout(() => integ.testEmail(a.email).then(() => console.log('[email] test OK – email is active')).catch((e) => console.error('[email] test failed', String(e.message).slice(0, 300))), 8000);
+    }
     // מצב המייל ביומן (בלי כתובות ובלי סיסמאות) – לאבחון
     try {
       const out = db.prepare("SELECT status, COUNT(*) n, MAX(created_at) last FROM email_outbox GROUP BY status").all();
