@@ -1018,7 +1018,11 @@ async function renderSettings() {
         המייל נשלח לכתובת שמופיעה אצל כל עובד במסך "עובדים". כדי שזה יעבוד בפועל צריך שירות מייל מחובר (למטה).</p>
       ${sel('email_voicemail', 'מי מקבל מייל על הודעה קולית', [['both', 'המנהלים + העובדים האחראים על אותו אדם (מומלץ)'], ['admins', 'רק המנהלים'], ['handlers', 'רק העובדים האחראים'], ['off', 'אף אחד – בלי מיילים על הודעות']])}
     </div>
-    <div class="card"><h2>שליחת מיילים מה-Gmail שלי (חינם – בלי SMS ובלי מפתחות)</h2>
+    <div class="card"><h2>שליחת מיילים מה-Gmail שלי <span class="badge ${email.state === 'active' ? 'pill-ok' : 'pill-off'}">${email.state === 'active' ? 'פעיל' : 'לא מחובר'}</span></h2>
+      <input type="hidden" name="email_provider" value="gas">
+      <div class="row"><input type="email" id="testTo" placeholder="כתובת לבדיקה" value="${esc((state.me && state.me.email) || '')}" style="width:260px"><button type="button" class="btn" id="testMail">שליחת מייל בדיקה</button>
+        ${email.state === 'active' ? '<button type="button" class="btn danger" id="disMail">כיבוי כל המיילים</button>' : ''}</div>
+      <details ${email.state === 'active' ? '' : 'open'} style="margin-top:10px"><summary class="small"><b>הוראות התקנה</b>${email.state === 'active' ? ' (כבר הותקן ✓)' : ''}</summary>
       <p class="small muted">המיילים יישלחו מחשבון ה-Gmail שממנו תעשו את השלבים (עד 100 מיילים ביום). פעם אחת, כ-5 דקות:</p>
       <ol class="small" style="line-height:1.9">
         <li>נכנסים ל-<a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> עם חשבון ה-Gmail שממנו רוצים לשלוח. נפתח פרויקט חדש.</li>
@@ -1028,7 +1032,7 @@ async function renderSettings() {
         <li>"ביצוע בתור" (Execute as): <b>אני (Me)</b>. "למי יש גישה" (Who has access): <b>כל אחד (Anyone)</b>. לוחצים <b>פריסה (Deploy)</b>.</li>
         <li>גוגל יבקש אישור: <b>אישור גישה</b> ← בוחרים את החשבון ← אם מופיע "Google hasn’t verified this app": <b>Advanced</b> ← <b>Go to … (unsafe)</b> ← <b>Allow</b>. (זה הסקריפט שלכם עצמכם – זה בסדר.)</li>
         <li>מעתיקים את <b>כתובת אפליקציית האינטרנט</b> (Web app URL, מתחילה ב-https://script.google.com/macros/s/...) ומדביקים בשדה למטה.</li>
-        <li>בשדה "שירות" בוחרים <b>Gmail שלי</b>, לוחצים <b>שמירה</b>, ואז <b>שליחת מייל בדיקה</b>.</li>
+        <li>לוחצים <b>שמירה</b>, ואז <b>שליחת מייל בדיקה</b> (למעלה).</li>
       </ol>
       <div class="field"><label>הקוד להדבקה</label><textarea readonly id="gasCode" rows="6" dir="ltr" style="font-family:monospace;font-size:12px">function doPost(e) {
   var d = JSON.parse(e.postData.contents);
@@ -1039,26 +1043,7 @@ async function renderSettings() {
         <button type="button" class="btn sm" onclick="navigator.clipboard.writeText(document.getElementById('gasCode').value).then(()=>toast('הקוד הועתק'))">📋 העתקה</button></div>
       ${inp('gas_url', 'כתובת אפליקציית האינטרנט (Web app URL)', 'text', 'dir="ltr" placeholder="https://script.google.com/macros/s/.../exec"')}
       <p class="small muted">הקוד כולל סיסמה פנימית ייחודית לאתר שלכם – רק האתר הזה יכול לשלוח דרכו.</p>
-    </div>
-    <div class="card"><h2>שירות מייל – Brevo (מומלץ) <span class="badge ${email.state === 'active' ? 'pill-ok' : email.state === 'configured' ? 'pill-mid' : 'pill-off'}">${esc(email.label)}</span></h2>
-      <p class="small muted">השרת לא יכול לשלוח מיילים ישירות, ולכן משתמשים ב-Brevo (מסלול חינמי). נרשמים ב-brevo.com, מאמתים את כתובת השולח, ויוצרים מפתח API.</p>
-      <div class="grid3">
-        <div class="field"><label>שירות</label><select name="email_provider"><option value="gas" ${s.email_provider === 'gas' ? 'selected' : ''}>Gmail שלי (חינם, בלי SMS)</option><option value="brevo" ${s.email_provider === 'brevo' ? 'selected' : ''}>Brevo</option><option value="smtp" ${s.email_provider === 'smtp' ? 'selected' : ''}>SMTP (מתקדם)</option></select></div>
-        ${inp('brevo_api_key', 'מפתח API של Brevo', 'password', 'autocomplete="new-password"')}
-        ${inp('email_from_name', 'שם השולח')}
-      </div></div>
-    <div class="card"><h2>SMTP (רק אם בחרתם SMTP) <span class="badge ${email.state === 'active' ? 'pill-ok' : email.state === 'configured' ? 'pill-mid' : 'pill-off'}">${esc(email.label)}</span></h2>
-      <p class="small muted">לשליחת מיילים בפועל נדרשים פרטי שרת SMTP – למשל חשבון Gmail/Google Workspace עם "סיסמת אפליקציה", Outlook/Microsoft 365, או שירות כמו SendGrid / Brevo. השליחה תופעל רק לאחר בדיקה מוצלחת.</p>
-      <div class="grid3">
-        ${inp('smtp_host', 'שרת (למשל smtp.gmail.com)')}
-        ${inp('smtp_port', 'פורט (587 / 465)', 'number')}
-        <div class="field"><label>הצפנה</label><select name="smtp_secure"><option value="0">STARTTLS (פורט 587)</option><option value="1" ${s.smtp_secure === '1' ? 'selected' : ''}>SSL (פורט 465)</option></select></div>
-        ${inp('smtp_user', 'שם משתמש')}
-        ${inp('smtp_pass', 'סיסמה / סיסמת אפליקציה', 'password', 'autocomplete="new-password"')}
-      </div>
-      <div class="grid3">${inp('smtp_from', 'כתובת השולח (From) – משותף ל-Brevo ול-SMTP')}</div>
-      <div class="row"><input type="email" id="testTo" placeholder="כתובת לבדיקה" style="width:260px"><button type="button" class="btn" id="testMail">שמירה ושליחת מייל בדיקה</button>
-        ${email.state === 'active' ? '<button type="button" class="btn danger" id="disMail">כיבוי שליחה</button>' : ''}</div>
+      </details>
     </div>
     <div class="card"><h2>הודעות קוליות – ימות המשיח <span class="badge ${ph.state === 'active' ? 'pill-ok' : ph.state === 'configured' ? 'pill-mid' : 'pill-off'}">${esc(ph.label)}</span></h2>
       <ol class="small" style="padding-inline-start:18px;margin-top:0">

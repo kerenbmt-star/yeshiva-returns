@@ -1579,6 +1579,19 @@ if (require.main === module) {
       const a = db.prepare("SELECT email FROM users WHERE role='admin' AND active=1 AND email IS NOT NULL AND email<>'' ORDER BY id LIMIT 1").get();
       if (a) setTimeout(() => integ.testEmail(a.email).then(() => console.log('[email] test OK – email is active')).catch((e) => console.error('[email] test failed', String(e.message).slice(0, 300))), 8000);
     }
+    // חד-פעמי: מייל בדיקה נוסף למנהל (המייל הקודם לא הגיע) – עם תשובת הסקריפט ביומן
+    if (getSetting('email_provider') === 'gas' && getSetting('gas_test_v2') !== '1') {
+      setSetting('gas_test_v2', '1');
+      const a = db.prepare("SELECT email FROM users WHERE role='admin' AND active=1 AND email IS NOT NULL AND email<>'' ORDER BY id LIMIT 1").get();
+      if (a) setTimeout(async () => {
+        try {
+          const r = await fetch(getSetting('gas_url'), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow',
+            body: JSON.stringify({ secret: getSetting('gas_secret'), to: a.email, subject: 'בדיקה 2 – מערכת ניהול חזרות הו"ק', body: 'אם קיבלת את המייל הזה – המיילים מהמערכת מגיעים אליך.', name: getSetting('email_from_name') || '' }) });
+          const t = await r.text();
+          console.log('[email] test2', r.status, r.url.replace(/\/macros\/.*$/, '/macros/…'), JSON.stringify(t.slice(0, 120)));
+        } catch (e) { console.error('[email] test2 failed', e.message); }
+      }, 8000);
+    }
     // מצב המייל ביומן (בלי כתובות ובלי סיסמאות) – לאבחון
     try {
       const mask = (e) => String(e || '').replace(/^(.)(.*)(.)@(.)(.*)$/, (m, a, b, c, d, rest) => `${a}${'*'.repeat(Math.min(b.length, 6))}${c}@${d}***${rest.slice(rest.lastIndexOf('.'))}`);
