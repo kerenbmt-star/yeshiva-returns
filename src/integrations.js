@@ -22,26 +22,38 @@ function transporter() {
 }
 
 // שליחה בפועל: Brevo (ממשק HTTP – עובד גם בשרתים שחוסמים SMTP) או SMTP רגיל
-async function sendMail(to, subject, text) {
+async function sendMail(to, subject, text, { kind = null, attachPath = null } = {}) {
   const provider = getSetting('email_provider') || 'smtp';
+  const MH = require('./mailHtml');
+  let html = null; try { html = MH.render(subject, text, {}, MH.groupOf(kind)); } catch (e) { console.error('[email] html', e.message); }
+  const name = MH.fromName(kind);
+  // קובץ מצורף (הקלטה) – מורידים מימות המשיח
+  let attachments = [];
+  if (attachPath) {
+    try { const f = await require('./yemot').downloadFile(attachPath); if (f.buf.length < 15e6) attachments = [{ name: 'הקלטה.wav', type: f.type || 'audio/wav', data: f.buf.toString('base64') }]; }
+    catch (e) { console.error('[email] attach', e.message); }
+  }
   // Gmail של הארגון דרך Google Apps Script – חינם, בלי SMS ובלי מפתחות (הסקריפט שולח מה-Gmail של מי שהתקין אותו)
   if (provider === 'gas') {
     const r = await fetch(getSetting('gas_url'), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow',
-      body: JSON.stringify({ secret: getSetting('gas_secret'), to, subject, body: text, name: getSetting('email_from_name') || getSetting('org_name') || '' }) });
+      body: JSON.stringify({ secret: getSetting('gas_secret'), to, subject, body: text, html, name, attachments }) });
     const t = (await r.text()).trim();
     if (!r.ok || !/^ok/.test(t)) throw new Error(`Gmail (Apps Script): ${r.status} ${t.slice(0, 160).replace(/<[^>]+>/g, ' ')}`);
+    // סקריפט ישן עונה "ok" (שולח בלי עיצוב); סקריפט מעודכן עונה "ok-html"
+    if (html) setSetting('gas_html', /^ok-(html|v3)/.test(t) ? '1' : '0');
+    setSetting('gas_v3', t === 'ok-v3' ? '1' : '0');
     return;
   }
   if (provider === 'brevo') {
     const r = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: { 'api-key': getSetting('brevo_api_key'), 'Content-Type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ sender: { email: getSetting('smtp_from'), name: getSetting('email_from_name') || getSetting('org_name') }, to: [{ email: to }], subject, textContent: text }),
+      body: JSON.stringify({ sender: { email: getSetting('smtp_from'), name }, to: [{ email: to }], subject, textContent: text, ...(html ? { htmlContent: html } : {}) }),
     });
     if (!r.ok) throw new Error(`Brevo ${r.status}: ${(await r.text()).slice(0, 200)}`);
     return;
   }
-  await transporter().sendMail({ from: getSetting('smtp_from'), to, subject, text });
+  await transporter().sendMail({ from: getSetting('smtp_from'), to, subject, text, ...(html ? { html } : {}) });
 }
 
 async function testEmail(to) {
@@ -52,8 +64,8 @@ async function testEmail(to) {
 }
 
 // יצירת טיוטת מייל בתיבת היוצא. נשלחת בפועל רק אם המייל פעיל.
-function queueEmail({ userId, toEmail, subject, body, kind = null, contactId = null }) {
-  return db.prepare('INSERT INTO email_outbox (to_user_id, to_email, subject, body, kind, contact_id) VALUES (?,?,?,?,?,?)').run(userId || null, toEmail || null, subject, body, kind, contactId || null).lastInsertRowid;
+function queueEmail({ userId, toEmail, subject, body, kind = null, contactId = null, attachPath = null }) {
+  return db.prepare('INSERT INTO email_outbox (to_user_id, to_email, subject, body, kind, contact_id, attach_path) VALUES (?,?,?,?,?,?,?)').run(userId || null, toEmail || null, subject, body, kind, contactId || null, attachPath || null).lastInsertRowid;
 }
 
 async function flushOutbox() {
@@ -68,12 +80,19 @@ async function flushOutbox() {
   const testMode = getSetting('mail_test_mode') !== '0';
   const adminMail = testMode ? (db.prepare("SELECT email FROM users WHERE role='admin' AND active=1 AND email IS NOT NULL AND email<>'' ORDER BY id LIMIT 1").get() || {}).email : null;
   if (testMode && !adminMail) return { sent: 0, skipped: 'test_mode_no_admin_email' };
+  // השתקה זמנית: מיילים לכל מי שאינו מנהל לא נשלחים עד הזמן שנקבע (מסומנים "הושתק")
+  const muteUntil = +(getSetting('mail_mute_until') || 0);
+  if (muteUntil > Date.now()) {
+    const adminIds = db.prepare("SELECT id FROM users WHERE role='admin' AND active=1").all().map((u) => u.id);
+    db.prepare(`UPDATE email_outbox SET status='muted' WHERE status IN ('draft','queued') AND (to_user_id IS NULL OR to_user_id NOT IN (${adminIds.join(',') || 0}))`).run();
+  }
   const rows = db.prepare("SELECT * FROM email_outbox WHERE status IN ('draft','queued') AND to_email IS NOT NULL AND to_email <> '' ORDER BY id LIMIT ?").all(Math.min(50, limit - sentToday));
   let sent = 0;
   for (const r of rows) {
     try {
-      if (testMode) await sendMail(adminMail, `[בדיקה – היה נשלח אל ${r.to_email}] ${r.subject}`, `⚠️ מצב בדיקה: המייל הזה היה נשלח אל ${r.to_email}. כדי שיישלח באמת – לכבות "מצב בדיקה" בהגדרות ← מייל.\n\n──────────\n\n${r.body}`);
-      else await sendMail(r.to_email, r.subject, r.body);
+      const opt = { kind: r.kind, attachPath: r.attach_path };
+      if (testMode) await sendMail(adminMail, `[בדיקה – היה נשלח אל ${r.to_email}] ${r.subject}`, `⚠️ מצב בדיקה: המייל הזה היה נשלח אל ${r.to_email}. כדי שיישלח באמת – לכבות "מצב בדיקה" בהגדרות ← ניהול מיילים.\n\n${r.body}`, opt);
+      else await sendMail(r.to_email, r.subject, r.body, opt);
       db.prepare("UPDATE email_outbox SET status='sent', sent_at=?, error=NULL WHERE id=?").run(now(), r.id);
       console.log('[email] sent', r.id, String(r.subject || '').slice(0, 60));
       sent++;

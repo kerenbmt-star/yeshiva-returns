@@ -285,17 +285,19 @@ function emailVoicemail(table, id, userIds) {
   setTimeout(() => {
     try {
       const row = table === 'voice_calls'
-        ? db.prepare('SELECT v.phone, v.transcript, v.transcript_status, ct.full_name FROM voice_calls v LEFT JOIN contacts ct ON ct.id = v.contact_id WHERE v.id = ?').get(id)
-        : db.prepare('SELECT phone, transcript, transcript_status, NULL full_name FROM unknown_messages WHERE id = ?').get(id);
+        ? db.prepare('SELECT v.phone, v.transcript, v.transcript_status, v.recording_url, ct.full_name FROM voice_calls v LEFT JOIN contacts ct ON ct.id = v.contact_id WHERE v.id = ?').get(id)
+        : db.prepare('SELECT phone, transcript, transcript_status, recording_url, NULL full_name FROM unknown_messages WHERE id = ?').get(id);
       if (!row) return;
       const ids = mode === 'admins' ? admins() : mode === 'handlers' ? userIds : [...admins(), ...userIds];
       const site = (getSetting('site_url') || '').replace(/\/$/, '');
-      const who = row.full_name ? `${row.full_name} (${row.phone || ''})` : `מספר שאין לו תיק: ${row.phone || ''}`;
-      const text = row.transcript ? `מה הוא אמר (תמלול):\n"${row.transcript}"` : (row.transcript_status === 'pending' ? 'התמלול עוד בהכנה – אפשר לשמוע את ההקלטה במערכת.' : 'אין תמלול – אפשר לשמוע את ההקלטה במערכת.');
+      const name = row.full_name || 'מספר לא מזוהה';
+      // נושא המייל – לפי ההגדרה (אפשר לערוך במסך ניהול מיילים). [שם] [טלפון]
+      const subject = String(getSetting('mail_subject_voicemail') || 'הודעה קולית מ[שם]').replace(/\[שם\]/g, name).replace(/\[טלפון\]/g, row.phone || '');
+      const text = row.transcript ? `מה נאמר בהודעה (תמלול):\n"${row.transcript}"` : (row.transcript_status === 'pending' ? 'התמלול עוד בהכנה – ההקלטה מצורפת למייל.' : 'אין תמלול – ההקלטה מצורפת למייל.');
       const integ = require('./integrations');
       for (const u of db.prepare(`SELECT id, full_name, email FROM users WHERE active = 1 AND email IS NOT NULL AND email <> '' AND id IN (${[...new Set(ids.filter(Boolean))].map(Number).join(',') || 0})`).all()) {
-        integ.queueEmail({ kind: 'voicemail', userId: u.id, toEmail: u.email, subject: `הודעה קולית חדשה – ${row.full_name || row.phone || ''}`,
-          body: `שלום ${u.full_name},\n\nהתקבלה הודעה קולית חדשה מ${who}.\n\n${text}\n\n${site ? `לשמיעת ההקלטה: ${site}/#/voice\n\n` : ''}בברכה,\n${getSetting('org_name') || ''}` });
+        integ.queueEmail({ kind: 'voicemail', userId: u.id, toEmail: u.email, subject, attachPath: row.recording_url || null,
+          body: `שלום ${u.full_name},\n\nהתקבלה הודעה קולית חדשה.\n\n• מי: ${name}\n• טלפון: ${row.phone || ''}\n• ההקלטה: מצורפת למייל${row.recording_url ? '' : ' (לא נמצא קובץ)'}\n\n${text}\n\n${site ? `לשמיעה במערכת: ${site}/#/voice\n\n` : ''}בברכה,\n${require('./mailHtml').fromName('voicemail')}` });
       }
       integ.flushOutbox().catch(() => {});
     } catch (e) { console.error('[yemot] voicemail email', e.message); }

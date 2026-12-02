@@ -299,7 +299,8 @@ addColumn('unknown_messages', 'transcript_status', "TEXT NOT NULL DEFAULT 'none'
 addColumn('unknown_messages', 'local_file', 'TEXT');
 addColumn('users', 'permissions_json', 'TEXT');
 addColumn('email_outbox', 'contact_id', 'INTEGER'); // מייל לאיש קשר (לא לעובד)
-addColumn('email_outbox', 'kind', 'TEXT'); // סוג המייל (לסטטיסטיקה ולבקרה)
+addColumn('email_outbox', 'kind', 'TEXT');
+addColumn('email_outbox', 'attach_path', 'TEXT'); // קובץ לצרף (למשל הקלטה מימות המשיח) // סוג המייל (לסטטיסטיקה ולבקרה)
 db.exec(`CREATE TABLE IF NOT EXISTS auto_sends (key TEXT PRIMARY KEY, contact_id INTEGER, kind TEXT, voice_call_id INTEGER, created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
 // תיקים שכבר נסגרו – כל ההוראות שלהם מסומנות כהוסדרו
 db.exec(`UPDATE return_events SET status='resolved', resolved_at=COALESCE(resolved_at,(SELECT resolved_at FROM cases c WHERE c.id = return_events.case_id))

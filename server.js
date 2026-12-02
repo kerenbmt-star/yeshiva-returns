@@ -755,6 +755,55 @@ app.post('/api/people/:id/voice', P('send_voice'), (req, res) => {
   res.json({ ok: true, count: r.count, window: sendWindow() });
 });
 
+// ---------- ניהול מיילים: מסך אחד – מי מקבל, מתי, עיצוב ויומן ----------
+const MAIL_SAMPLES = {
+  voicemail: ['הודעה קולית חדשה – ישראל ישראלי', 'שלום משה,\n\nהתקבלה הודעה קולית חדשה מישראל ישראלי (050-1234567).\n\nמה הוא אמר (תמלול):\n"שלום, קיבלתי את ההודעה, אני אסדר את התשלום מחר בבוקר. תודה."\n\nלשמיעת ההקלטה: https://example.com/#/voice\n\nבברכה,\n[שולח]'],
+  morning: ['היום שלך: 3 לדבר היום, 1 באיחור, 2 חדשים', 'שלום משה,\n\nהתוכנית שלך להיום:\n\nלדבר היום (3):\n• ישראל ישראלי – 050-1234567 – ₪540 – חזרות ישיבה\n• אברהם כהן – 052-7654321 – ₪270 – חזרות ת"ת\n• יעקב לוי – 053-1112233 – ₪100 – חזרות תרומות\n\nבאיחור (1):\n• שמעון פרץ – 054-9998877 – ₪300\n\nבברכה,\n[שולח]'],
+  admin: ['דשבורד יומי: 42 פתוחים · ₪18,350 · 5 באיחור', 'שלום משה,\n\nדשבורד יומי:\n\nסה"כ: 42 תיקים פתוחים · ₪18,350 · 5 באיחור\nאתמול הוסדרו 3 תיקים (₪940)\n\nלפי עובד:\n• הרשי רוטנברג: 20 פתוחים, 2 באיחור, 6 שיחות אתמול\n• יענקי וייסמן: 22 פתוחים, 3 באיחור, 4 שיחות אתמול\n\nלמערכת: https://example.com/#/control\n\nבברכה,\n[שולח]'],
+  contact: ['עדכון על הוראת קבע – ישיבת נתיבות שלום', 'שלום וברכה ישראל ישראלי,\n\nלידיעתך, הוראת הקבע שלך לישיבה לא כובדה והתשלום לא הושלם:\n• שכר לימוד (20/11/2026) – 270 ₪ – אין כיסוי\n• הסעה (20/11/2026) – 100 ₪\nסה"כ: 370 ₪\n\nנשמח מאוד שתסדיר את התשלום או תעדכן אמצעי תשלום בהקדם.\nלכל שאלה אפשר להתקשר אלינו: 02-5804581\n\nבברכה ובתודה,\nישיבת נתיבות שלום סלונים'],
+};
+const SAMPLE_OF = { voicemail: 'voicemail', worker: 'morning', admin: 'admin', contact: 'contact' };
+const sampleMail = (k, from) => { const [sub, body] = MAIL_SAMPLES[k] || MAIL_SAMPLES.voicemail; return [sub, body.replace('[שולח]', from || getSetting('email_from_name') || '')]; };
+app.get('/api/mail/overview', auth.requireAdmin, (req, res) => {
+  const MR = require('./src/mailRules'), MH = require('./src/mailHtml');
+  if (!getSetting('gas_secret')) setSetting('gas_secret', crypto.randomBytes(12).toString('hex'));
+  const set = {};
+  for (const k of SETTING_KEYS.filter((k) => !/^mail_design_/.test(k) && /^mail_|^email_voicemail$|^email_from_name$|^gas_url$|^morning_hour$|^nudge_hour$|^stale_days$|^new_contact_days$|^escalate_days$|^urgent_hours$/.test(k))) set[k] = getSetting(k);
+  for (const [k, [key, def]] of Object.entries(MR.KINDS)) if (set[key] == null) set[key] = def;
+  for (const [k, v] of Object.entries(MR.TPL)) if (!set[k]) set[k] = v;
+  for (const [k, v] of Object.entries(MH.DESIGN)) if (!set[k]) set[k] = v;
+  const admin = db.prepare("SELECT email FROM users WHERE role='admin' AND active=1 AND email IS NOT NULL AND email<>'' ORDER BY id LIMIT 1").get();
+  res.json({
+    status: integ.emailStatus(), settings: set, gasV3: getSetting('gas_v3'),
+    groups: Object.fromEntries(['voicemail', 'worker', 'admin', 'contact'].map((g) => [g, MH.groupCfg(g) || {}])), fonts: Object.keys(MH.FONTS), gasSecret: getSetting('gas_secret'), gasHtml: getSetting('gas_html'),
+    adminEmail: admin ? admin.email : '', sentToday: db.prepare("SELECT COUNT(*) n FROM email_outbox WHERE status='sent' AND substr(sent_at,1,10) = date('now','localtime')").get().n,
+    waiting: db.prepare("SELECT COUNT(*) n FROM email_outbox WHERE status IN ('draft','queued')").get().n,
+    usersNoEmail: db.prepare("SELECT full_name FROM users WHERE active=1 AND (email IS NULL OR email='')").all().map((u) => u.full_name),
+    contactsWithEmail: db.prepare("SELECT COUNT(*) n FROM contacts WHERE email IS NOT NULL AND email <> ''").get().n,
+    recent: db.prepare(`SELECT o.id, o.to_email, o.subject, o.status, o.kind, o.error, o.created_at, o.sent_at, u.full_name to_name, ct.full_name contact_name FROM email_outbox o
+      LEFT JOIN users u ON u.id = o.to_user_id LEFT JOIN contacts ct ON ct.id = o.contact_id WHERE o.status <> 'old' ORDER BY o.id DESC LIMIT 40`).all(),
+    muteUntil: +(getSetting('mail_mute_until') || 0),
+  });
+});
+app.post('/api/mail/preview', auth.requireAdmin, (req, res) => {
+  const b = req.body || {};
+  // group = לאיזה סוג מייל מעצבים ('' = כללי). design = הערכים שעל המסך כרגע
+  const g = b.group || '';
+  const [sub0, body] = sampleMail(SAMPLE_OF[g] || b.sample || 'voicemail', (b.design || {}).from_name);
+  const sub = g === 'voicemail' && b.subject ? String(b.subject).replace(/\[שם\]/g, 'ישראל ישראלי').replace(/\[טלפון\]/g, '050-1234567') : sub0;
+  res.json({ html: require('./src/mailHtml').render(sub, body, b.design || {}, null), subject: sub });
+});
+app.post('/api/mail/sample', auth.requireAdmin, wrap(async (req, res) => {
+  const to = String((req.body || {}).to || '').trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return bad(res, 'כתובת מייל לא תקינה');
+  if (integ.emailStatus().state === 'not_configured') return bad(res, 'המייל עוד לא מחובר');
+  const g = (req.body || {}).group || '';
+  const KIND_OF = { voicemail: 'voicemail', worker: 'morning', admin: 'dashboard', contact: 'contact_return' };
+  const [sub, body] = sampleMail(SAMPLE_OF[g] || 'voicemail', require('./src/mailHtml').fromName(KIND_OF[g]));
+  await integ.sendMail(to, `[דוגמה] ${sub}`, body, { kind: KIND_OF[g] || null });
+  res.json({ ok: true, html: getSetting('gas_html') });
+}));
+
 // "לשמוע בטלפון שלי": ההודעה המדויקת שהאדם הזה יקבל (עם השם שלו והפרטים שלו) – מושמעת לטלפון של המשתמש, בלי לשלוח לאדם ובלי לתעד אצלו
 app.post('/api/people/:id/voice/self', P('send_voice'), (req, res) => {
   const b = req.body || {};
@@ -1362,7 +1411,7 @@ app.get('/api/imports', (req, res) => {
 
 // ---------- הגדרות ----------
 const TEXT_KEYS = Object.keys(MSG.DEFAULTS);
-const SETTING_KEYS = [...TEXT_KEYS, 'mail_test_mode', 'mail_daily_limit', 'mail_shabbat', 'mail_weekly_day', 'mail_worker_alert_days', 'mail_worker_alert_min', 'mail_contact_reminder_days', 'mail_contact_reminder_max', 'mail_contact_expiry_days', 'mail_morning', 'mail_nudge', 'mail_urgent', 'mail_stale', 'mail_new_case', 'mail_callback', 'mail_admin_daily', 'mail_weekly', 'mail_escalation', 'mail_worker_alert', 'mail_failures', 'mail_contact_return', 'mail_contact_reminder', 'mail_contact_expiry', 'mail_contact_return_subject', 'mail_contact_return_body', 'mail_contact_reminder_subject', 'mail_contact_reminder_body', 'mail_contact_expiry_subject', 'mail_contact_expiry_body', 'email_from_name', 'gas_url', 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
+const SETTING_KEYS = [...TEXT_KEYS, 'mail_mute_until', 'mail_subject_voicemail', 'mail_design_voicemail', 'mail_design_worker', 'mail_design_admin', 'mail_design_contact', 'mail_style', 'mail_font', 'mail_font_size', 'mail_color', 'mail_bg', 'mail_header_title', 'mail_header_sub', 'mail_logo', 'mail_footer', 'mail_footer_note', 'mail_buttons', 'mail_test_mode', 'mail_daily_limit', 'mail_shabbat', 'mail_weekly_day', 'mail_worker_alert_days', 'mail_worker_alert_min', 'mail_contact_reminder_days', 'mail_contact_reminder_max', 'mail_contact_expiry_days', 'mail_morning', 'mail_nudge', 'mail_urgent', 'mail_stale', 'mail_new_case', 'mail_callback', 'mail_admin_daily', 'mail_weekly', 'mail_escalation', 'mail_worker_alert', 'mail_failures', 'mail_contact_return', 'mail_contact_reminder', 'mail_contact_expiry', 'mail_contact_return_subject', 'mail_contact_return_body', 'mail_contact_reminder_subject', 'mail_contact_reminder_body', 'mail_contact_expiry_subject', 'mail_contact_expiry_body', 'email_from_name', 'gas_url', 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
   'office_phone', 'part_pause', 'show_hebrew_dates', 'accent_color', 'admin_home', 'session_days', 'daily_call_limit', 'retry_unanswered_hours', 'retry_unanswered_max', 'min_days_between_auto', 'warm_check', 'callback_same_minutes', 'google_client_id', 'shabbat_stop_minutes', 'shabbat_resume', 'block_chol_hamoed', 'block_tisha_bav', 'tts_rate', 'tts_voice', 'google_tts_key', 'google_tts_voice', 'transcription_mode', 'stt_openai_key', 'stt_openai_model', 'tab_icons', 'yemot_system', 'yemot_password', 'yemot_template_id', 'yemot_ivr_path', 'yemot_caller_id', 'nedarim_target', 'email_provider', 'brevo_api_key', 'email_from_name', 'new_contact_days', 'escalate_days', 'morning_hour', 'nudge_hour', 'urgent_hours', 'org_name', 'stale_days', 'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_pass', 'smtp_from', 'phone_provider', 'phone_api_url', 'phone_api_key', 'phone_caller_id', 'phone_message'];
 app.get('/api/settings', auth.requireAdmin, (req, res) => {
   const out = {};

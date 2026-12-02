@@ -806,7 +806,7 @@ function renderImportSummary(r) {
 async function renderAutomation() {
   const d = await api('GET', '/api/automation');
   const pill = (s) => `<span class="badge ${s.state === 'active' ? 'pill-ok' : s.state === 'configured' ? 'pill-mid' : 'pill-off'}">${s.state === 'active' ? 'פעיל' : s.state === 'configured' ? 'הוגדר' : 'לא מחובר'}</span>`;
-  const OUT = { draft: 'טיוטה – לא נשלח', sent: 'נשלח', failed: 'נכשל', queued: 'בתור' };
+  const OUT = { draft: 'טיוטה – לא נשלח', sent: 'נשלח', failed: 'נכשל', queued: 'בתור', old: 'ישן – לא נשלח ולא יישלח', muted: 'הושתק – לא נשלח' };
   $app.innerHTML = shell('settings', settingsFrame('autopage', `
     <div class="page-head"><div><h1 style="font-size:19px">תזכורות ואוטומציות – מצב והרצה</h1><p class="sub">מה פועל כעת ומה דורש חיבור לשירות חיצוני</p></div>
       <div class="row"><button class="btn" id="digest">הכנת מייל סיכום לכל עובד</button><button class="btn primary" id="run">הרצת בדיקת תזכורות עכשיו</button></div></div>
@@ -967,84 +967,6 @@ async function renderSettings() {
       <div class="status-line"><span class="badge ${s.google_client_id ? 'pill-ok' : 'pill-off'}">${s.google_client_id ? 'פעיל' : 'לא פעיל'}</span><span><b>כניסה עם חשבון גוגל</b> – ${s.google_client_id ? 'מופיע במסך הכניסה.' : 'צריך "מזהה לקוח" מגוגל (פעם אחת).'}</span></div>
       ${inp('google_client_id', 'מזהה לקוח של Google (Client ID – מסתיים ב-apps.googleusercontent.com)')}
     </div>
-    <div class="card"><h2>📬 מתי לשלוח מייל</h2>
-      <div class="notice ${s.mail_test_mode === '0' ? 'ok' : 'warn'}">${s.mail_test_mode === '0' ? 'המיילים נשלחים לנמענים האמיתיים.' : '<b>מצב בדיקה פעיל:</b> כל המיילים מגיעים רק אליך (המנהל), עם ציון למי היו אמורים להגיע. כשהכל נראה טוב – לכבות כאן.'}</div>
-      <div class="grid3">
-        ${sel('mail_test_mode', 'מצב בדיקה', [['1', 'פעיל – הכל מגיע רק אליי'], ['0', 'כבוי – שולחים לנמענים האמיתיים']])}
-        ${inp('mail_daily_limit', 'מקסימום מיילים ביום (Gmail: עד 100)', 'number', 'min="1" max="500" placeholder="90"')}
-        ${sel('mail_shabbat', 'שבת וחג', [['1', 'לא לשלוח – לחכות לאחרי'], ['0', 'לשלוח כרגיל']])}
-        ${inp('email_from_name', 'שם השולח')}
-      </div>
-      <h3>👷 לעובדים</h3>
-      <div class="grid3">
-        ${sel('mail_morning', 'סיכום בוקר "היום שלך"', [['1', 'כן'], ['0', 'לא']])}
-        ${sel('mail_nudge', 'צהריים: "עוד לא דיברת היום עם..."', [['1', 'כן'], ['0', 'לא']])}
-        ${sel('mail_stale', 'תיקים שלא טופלו / תיק חדש בלי קשר', [['1', 'כן'], ['0', 'לא']])}
-        ${inp('stale_days', 'תיק בטיפול שלא טופל – אחרי X ימים', 'number', 'min="1" max="60" placeholder="7"')}
-        ${sel('mail_urgent', 'עבר מועד שיחה שנקבע עם שעה', [['1', 'כן'], ['0', 'לא']])}
-        ${sel('mail_new_case', 'קיבל תיקים חדשים (ייבוא / העברה)', [['1', 'כן'], ['0', 'לא']])}
-        ${sel('mail_callback', 'אדם לחץ לעבור למשרד', [['1', 'כן'], ['0', 'לא']])}
-      </div>
-      <p class="small muted">השעות (בוקר, צהריים, דחוף) והימים לתיק חדש – בכרטיס "שעות התזכורות" בקטגוריה 🤖 אוטומציות ותזכורות. מייל על הודעה קולית – בכרטיס למטה.</p>
-      <h3>👔 למנהל</h3>
-      <div class="grid3">
-        ${sel('mail_admin_daily', 'דשבורד יומי בבוקר', [['1', 'כן'], ['0', 'לא']])}
-        ${sel('mail_weekly', 'סיכום שבועי', [['1', 'כן'], ['0', 'לא']])}
-        ${sel('mail_weekly_day', 'באיזה יום – הסיכום השבועי', [['5', 'שישי'], ['0', 'ראשון'], ['4', 'חמישי']])}
-        ${sel('mail_escalation', 'הסלמה: תיקים באיחור', [['1', 'כן'], ['0', 'לא']])}
-        ${sel('mail_worker_alert', 'עובד עם הרבה תיקים בלי טיפול', [['1', 'כן'], ['0', 'לא']])}
-        ${inp('mail_worker_alert_min', 'מכמה תיקים להתריע', 'number', 'min="1" max="100" placeholder="5"')}
-        ${inp('mail_worker_alert_days', 'תיק בלי טיפול – אחרי X ימים', 'number', 'min="1" max="60" placeholder="5"')}
-        ${sel('mail_failures', 'תקלות (שיחות שנכשלו, ייבוא, ימות המשיח)', [['1', 'כן'], ['0', 'לא']])}
-      </div>
-    </div>
-    <div class="card"><h2>📨 מיילים לאנשים שחזרה להם הוראת קבע</h2>
-      <p class="small muted">נשלח רק למי שיש לו כתובת מייל במערכת (מהקובץ או בעריכה בכרטיס שלו). מתחיל כבוי – מומלץ להדליק כשמצב הבדיקה פעיל, לבדוק איך זה נראה, ורק אז לכבות את מצב הבדיקה.
-        במלל אפשר להשתמש ב: <b>[שם] [פירוט] [סכום] [מוסד] [טלפון] [תוקף]</b>.</p>
-      <div class="grid3">
-        ${sel('mail_contact_return', 'מייל כשנפתח לו תיק (אחרי ייבוא)', [['0', 'לא'], ['1', 'כן']])}
-        ${sel('mail_contact_reminder', 'תזכורת אם לא הסדיר', [['0', 'לא'], ['1', 'כן']])}
-        ${sel('mail_contact_expiry', 'לפני שתוקף אמצעי התשלום מסתיים', [['0', 'לא'], ['1', 'כן']])}
-        ${inp('mail_contact_reminder_days', 'תזכורת – כל X ימים', 'number', 'min="1" max="60" placeholder="7"')}
-        ${inp('mail_contact_reminder_max', 'מקסימום תזכורות', 'number', 'min="1" max="10" placeholder="2"')}
-        ${inp('mail_contact_expiry_days', 'תוקף – כמה ימים לפני', 'number', 'min="1" max="90" placeholder="30"')}
-      </div>
-      ${[['return', 'מייל ראשון (תיק חדש)'], ['reminder', 'תזכורת'], ['expiry', 'תוקף מסתיים']].map(([k, l]) => `<details style="margin-top:8px"><summary><b>נוסח: ${l}</b></summary>
-        ${inp('mail_contact_' + k + '_subject', 'נושא')}
-        <div class="field"><label>תוכן</label><textarea name="mail_contact_${k}_body" rows="8">${esc(s['mail_contact_' + k + '_body'] || '')}</textarea></div></details>`).join('')}
-    </div>
-    <div class="card"><h2>מיילים על הודעות קוליות</h2>
-      <p class="small muted">כשמישהו משאיר הודעה קולית, נשלח מייל עם השם, הטלפון והתמלול, וקישור לשמיעת ההקלטה (כ-3 דקות אחרי, כדי שהתמלול יספיק להיכנס).
-        המייל נשלח לכתובת שמופיעה אצל כל עובד במסך "עובדים". כדי שזה יעבוד בפועל צריך שירות מייל מחובר (למטה).</p>
-      ${sel('email_voicemail', 'מי מקבל מייל על הודעה קולית', [['both', 'המנהלים + העובדים האחראים על אותו אדם (מומלץ)'], ['admins', 'רק המנהלים'], ['handlers', 'רק העובדים האחראים'], ['off', 'אף אחד – בלי מיילים על הודעות']])}
-    </div>
-    <div class="card"><h2>שליחת מיילים מה-Gmail שלי <span class="badge ${email.state === 'active' ? 'pill-ok' : 'pill-off'}">${email.state === 'active' ? 'פעיל' : 'לא מחובר'}</span></h2>
-      <input type="hidden" name="email_provider" value="gas">
-      <div class="row"><input type="email" id="testTo" placeholder="כתובת לבדיקה" value="${esc((state.me && state.me.email) || '')}" style="width:260px"><button type="button" class="btn" id="testMail">שליחת מייל בדיקה</button>
-        ${email.state === 'active' ? '<button type="button" class="btn danger" id="disMail">כיבוי כל המיילים</button>' : ''}</div>
-      <details ${email.state === 'active' ? '' : 'open'} style="margin-top:10px"><summary class="small"><b>הוראות התקנה</b>${email.state === 'active' ? ' (כבר הותקן ✓)' : ''}</summary>
-      <p class="small muted">המיילים יישלחו מחשבון ה-Gmail שממנו תעשו את השלבים (עד 100 מיילים ביום). פעם אחת, כ-5 דקות:</p>
-      <ol class="small" style="line-height:1.9">
-        <li>נכנסים ל-<a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> עם חשבון ה-Gmail שממנו רוצים לשלוח. נפתח פרויקט חדש.</li>
-        <li>מוחקים את כל מה שכתוב שם, ומדביקים במקומו את הקוד שבתיבה למטה (כפתור "העתקה").</li>
-        <li>לוחצים על 💾 (שמירה).</li>
-        <li>למעלה מימין: <b>פריסה (Deploy)</b> ← <b>פריסה חדשה (New deployment)</b> ← בגלגל השיניים בוחרים <b>אפליקציית אינטרנט (Web app)</b>.</li>
-        <li>"ביצוע בתור" (Execute as): <b>אני (Me)</b>. "למי יש גישה" (Who has access): <b>כל אחד (Anyone)</b>. לוחצים <b>פריסה (Deploy)</b>.</li>
-        <li>גוגל יבקש אישור: <b>אישור גישה</b> ← בוחרים את החשבון ← אם מופיע "Google hasn’t verified this app": <b>Advanced</b> ← <b>Go to … (unsafe)</b> ← <b>Allow</b>. (זה הסקריפט שלכם עצמכם – זה בסדר.)</li>
-        <li>מעתיקים את <b>כתובת אפליקציית האינטרנט</b> (Web app URL, מתחילה ב-https://script.google.com/macros/s/...) ומדביקים בשדה למטה.</li>
-        <li>לוחצים <b>שמירה</b>, ואז <b>שליחת מייל בדיקה</b> (למעלה).</li>
-      </ol>
-      <div class="field"><label>הקוד להדבקה</label><textarea readonly id="gasCode" rows="6" dir="ltr" style="font-family:monospace;font-size:12px">function doPost(e) {
-  var d = JSON.parse(e.postData.contents);
-  if (d.secret !== '${esc(s.gas_secret || '')}') return ContentService.createTextOutput('bad secret');
-  MailApp.sendEmail({ to: d.to, subject: d.subject, body: d.body, name: d.name || '' });
-  return ContentService.createTextOutput('ok');
-}</textarea>
-        <button type="button" class="btn sm" onclick="navigator.clipboard.writeText(document.getElementById('gasCode').value).then(()=>toast('הקוד הועתק'))">📋 העתקה</button></div>
-      ${inp('gas_url', 'כתובת אפליקציית האינטרנט (Web app URL)', 'text', 'dir="ltr" placeholder="https://script.google.com/macros/s/.../exec"')}
-      <p class="small muted">הקוד כולל סיסמה פנימית ייחודית לאתר שלכם – רק האתר הזה יכול לשלוח דרכו.</p>
-      </details>
-    </div>
     <div class="card"><h2>הודעות קוליות – ימות המשיח <span class="badge ${ph.state === 'active' ? 'pill-ok' : ph.state === 'configured' ? 'pill-mid' : 'pill-off'}">${esc(ph.label)}</span></h2>
       <ol class="small" style="padding-inline-start:18px;margin-top:0">
         <li>הכניסו את מספר המערכת והסיסמה של ימות המשיח ולחצו "שמירת הגדרות".</li>
@@ -1108,7 +1030,7 @@ async function renderSettings() {
   const acc = form.querySelector('[name=accent_color]'); if (acc) acc.onchange = () => applyAccent(acc.value);
   const refreshPrefs = async () => { try { const r = await api('GET', '/api/me'); state.prefs = r.prefs || {}; applyAccent(state.prefs.accent); } catch (_) { /* */ } };
   document.getElementById('sf').onsubmit = async (e) => { e.preventDefault(); try { await save(); await refreshPrefs(); toast('ההגדרות נשמרו'); renderSettings(); } catch (err) { toast(err.message, true); } };
-  document.getElementById('testMail').onclick = async () => {
+  if (document.getElementById('testMail')) document.getElementById('testMail').onclick = async () => {
     try { await save(); await api('POST', '/api/settings/test-email', { to: document.getElementById('testTo').value }); toast('מייל הבדיקה נשלח – השליחה הופעלה'); renderSettings(); } catch (err) { toast(err.message, true); }
   };
   document.getElementById('ymSetup').onclick = async (e) => {
@@ -1168,7 +1090,7 @@ const SET_CATS = [
   ['autopage', '📋 מצב התזכורות והרצה', null, '#/settings/automation'],
   ['stt', '🎙️ תמלול', ['תמלול']],
   ['security', '🔑 כניסה ואבטחה', ['דרכי כניסה', 'אבטחה']],
-  ['mail', '✉️ מייל', ['שירות מייל', 'SMTP', 'Gmail', 'מיילים על הודעות', 'מתי לשלוח מייל', 'מיילים לאנשים']],
+  ['mail', '✉️ ניהול מיילים', null, '#/settings/mail'],
   ['import', '📥 ייבוא קבצים', ['ייבוא קבצים']],
   ['backup', '💾 גיבוי וייצוא', ['גיבוי וייצוא']],
 ];
@@ -1187,6 +1109,232 @@ function bindSetNav(onFormCat) {
 function settingsFrame(active, inner) {
   return `<div class="page-head"><div><h1>הגדרות</h1><p class="sub">${esc((SET_CATS.find((x) => x[0] === active) || [])[1] || '')}</p></div></div>
     <div class="set-layout">${setNavHtml(active)}<div class="set-body">${inner}</div></div>`;
+}
+
+// ---------- ניהול מיילים: מי מקבל, מתי, עיצוב, חיבור ויומן – הכל במסך אחד ----------
+const DAYN = { 0: 'ראשון', 1: 'שני', 2: 'שלישי', 3: 'רביעי', 4: 'חמישי', 5: 'שישי' };
+const MAIL_ROWS = [
+  ['👷 לעובדים', [
+    { k: 'email_voicemail', name: 'הודעה קולית שהשאירו', who: 'sel', when: () => 'כ-3 דקות אחרי שהאדם ניתק (עם התמלול וקישור להקלטה)' },
+    { k: 'mail_callback', name: 'אדם לחץ לעבור למשרד', who: 'העובד האחראי על האדם', when: () => 'מיד – כדי שיחזרו אליו אם לא ענו' },
+    { k: 'mail_new_case', name: 'קיבל תיקים חדשים', who: 'העובד שקיבל', when: () => 'מיד אחרי ייבוא קובץ או העברת תיקים אליו' },
+    { k: 'mail_morning', name: 'סיכום בוקר "היום שלך"', who: 'כל עובד שיש לו תיקים', when: (n) => `ימים א'–ה' בשעה ${n('morning_hour', 8, 5, 12)}:00` },
+    { k: 'mail_nudge', name: 'תזכורת צהריים', who: 'עובד שעוד לא דיבר היום עם מי שהיה צריך', when: (n) => `ימים א'–ה' בשעה ${n('nudge_hour', 13, 9, 20)}:00` },
+    { k: 'mail_urgent', name: 'עבר מועד שיחה שנקבע', who: 'העובד האחראי', when: (n) => `${n('urgent_hours', 3, 1, 12)} שעות אחרי השעה שנקבעה, אם לא תועד כלום` },
+    { k: 'mail_stale', name: 'תיקים שלא טופלו', who: 'העובד האחראי', when: (n) => `תיק חדש בלי קשר ${n('new_contact_days', 3, 1, 30)} ימים · תיק בטיפול בלי פעולה ${n('stale_days', 7, 1, 60)} ימים` },
+  ]],
+  ['👔 למנהל', [
+    { k: 'mail_admin_daily', name: 'דשבורד יומי', who: 'המנהלים', when: (n) => `ימים א'–ה' בשעה ${n('morning_hour', 8, 5, 12)}:00 – מצב לפי מוסד ולפי עובד` },
+    { k: 'mail_weekly', name: 'סיכום שבועי', who: 'המנהלים', when: (n, sv) => `כל יום ${sv('mail_weekly_day', [['5', 'שישי'], ['0', 'ראשון'], ['4', 'חמישי']])}` },
+    { k: 'mail_escalation', name: 'תיקים באיחור', who: 'המנהלים', when: (n) => `פעם ביום – תיקים שמועד המעקב שלהם עבר ב-${n('escalate_days', 7, 1, 60)} ימים ומעלה` },
+    { k: 'mail_worker_alert', name: 'עובד שלא טיפל', who: 'המנהלים', when: (n) => `פעם ביום – עובד עם ${n('mail_worker_alert_min', 5, 1, 100)} תיקים ומעלה שלא נגעו בהם ${n('mail_worker_alert_days', 5, 1, 60)} ימים` },
+    { k: 'mail_failures', name: 'תקלות', who: 'המנהלים', when: () => 'פעם ביום בבוקר (שיחות שנכשלו, ייבוא עם שגיאות) · מיד אם ימות המשיח חוסמים' },
+  ]],
+  ['📨 לאנשים שחזרה להם הוראת קבע (רק למי שיש מייל)', [
+    { k: 'mail_contact_return', name: 'מייל כשנפתח תיק', who: 'האדם', when: () => 'מיד אחרי הייבוא שפתח לו תיק', tpl: 'return' },
+    { k: 'mail_contact_reminder', name: 'תזכורת', who: 'האדם', when: (n) => `כל ${n('mail_contact_reminder_days', 7, 1, 60)} ימים, עד ${n('mail_contact_reminder_max', 2, 1, 10)} תזכורות, כל עוד לא הסדיר`, tpl: 'reminder' },
+    { k: 'mail_contact_expiry', name: 'תוקף אמצעי תשלום מסתיים', who: 'האדם', when: (n) => `${n('mail_contact_expiry_days', 30, 1, 90)} ימים לפני שהתוקף מסתיים`, tpl: 'expiry' },
+  ]],
+];
+async function renderMailManager() {
+  const d = await api('GET', '/api/mail/overview');
+  const S = d.settings;
+  const n = (k, def, mn, mx) => `<input type="number" class="mm-num" data-k="${k}" value="${esc(S[k] || def)}" min="${mn}" max="${mx}">`;
+  const sv = (k, opts) => `<select class="mm-sel" data-k="${k}">${opts.map(([v, t]) => `<option value="${v}" ${String(S[k] ?? opts[0][0]) === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  const sw = (k, on) => `<label class="mm-sw"><input type="checkbox" data-k="${k}" data-sw ${on ? 'checked' : ''}><span></span></label>`;
+  const rowHtml = (r) => {
+    const isVm = r.k === 'email_voicemail';
+    const on = isVm ? S.email_voicemail !== 'off' : S[r.k] === '1';
+    const who = r.who === 'sel' ? sv('email_voicemail', [['both', 'מנהלים + העובדים האחראים'], ['admins', 'רק המנהלים'], ['handlers', 'רק העובדים האחראים'], ['off', 'אף אחד']]) : esc(r.who);
+    return `<tr class="${on ? '' : 'mm-off'}"><td>${isVm ? '' : sw(r.k, on)}</td><td><b>${esc(r.name)}</b>${r.tpl ? ` <button type="button" class="btn sm" data-tpl="${r.tpl}">✏️ נוסח</button>` : ''}</td><td>${who}</td><td class="small">${r.when(n, sv)}</td></tr>`;
+  };
+  const st = d.status.state === 'active';
+  const testOn = S.mail_test_mode !== '0';
+  const design = (k) => S[k] || '';
+  const styleCard = (v, l, desc) => `<label class="mm-style"><input type="radio" name="mm_style" data-k="mail_style" value="${v}" ${design('mail_style') === v ? 'checked' : ''}><span><b>${l}</b><small>${desc}</small></span></label>`;
+  const script = `function doPost(e) {
+  var d = JSON.parse(e.postData.contents);
+  if (d.secret !== '${d.gasSecret}') return ContentService.createTextOutput('bad secret');
+  var o = { to: d.to, subject: d.subject, body: d.body, name: d.name || '' };
+  if (d.html) o.htmlBody = d.html;
+  if (d.attachments && d.attachments.length) o.attachments = d.attachments.map(function (a) {
+    return Utilities.newBlob(Utilities.base64Decode(a.data), a.type, a.name);
+  });
+  MailApp.sendEmail(o);
+  return ContentService.createTextOutput('ok-v3');
+}`;
+  const STAT = { sent: ['נשלח', 'pill-ok'], failed: ['נכשל', 'pill-off'], draft: ['ממתין', 'pill-mid'], queued: ['ממתין', 'pill-mid'], muted: ['הושתק – לא נשלח', 'pill-off'] };
+  const KINDN = { voicemail: 'הודעה קולית', morning: 'סיכום בוקר', nudge: 'תזכורת צהריים', urgent: 'מועד שיחה', stale: 'לא טופל', new_case: 'תיקים חדשים', callback: 'עבר למשרד', dashboard: 'דשבורד יומי', weekly: 'סיכום שבועי', escalation: 'איחור', worker_alert: 'עובד שלא טיפל', failures: 'תקלות', contact_return: 'לאדם: תיק חדש', contact_reminder: 'לאדם: תזכורת', contact_expiry: 'לאדם: תוקף' };
+  $app.innerHTML = shell('settings', settingsFrame('mail', `
+    <div class="card mm-top">
+      <div class="mm-stats">
+        <div><span class="badge ${st ? 'pill-ok' : 'pill-off'}">${st ? 'מחובר' : 'לא מחובר'}</span><small>שליחה מ-Gmail</small></div>
+        <div><b>${d.sentToday}</b> / ${esc(S.mail_daily_limit || '90')}<small>נשלחו היום</small></div>
+        <div><b>${d.waiting}</b><small>ממתינים לשליחה</small></div>
+        <div><span class="badge ${testOn ? 'pill-mid' : 'pill-ok'}">${testOn ? 'מצב בדיקה' : 'שולח לכולם'}</span><small>${testOn ? 'הכל מגיע רק אליך' : 'לנמענים האמיתיים'}</small></div>
+      </div>
+      <div class="mm-mute">${d.muteUntil > Date.now()
+        ? `<span class="badge pill-mid">🔇 מושתק עד ${esc(new Date(d.muteUntil).toLocaleString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }))}</span> <span class="small muted">מיילים לעובדים ולאנשים לא נשלחים (אליך – כן).</span> <button type="button" class="btn sm" data-mute="0">ביטול ההשתקה</button>`
+        : `<b>🔇 השתקה זמנית</b> <span class="small muted">(עובדים ואנשים לא יקבלו מיילים; אתה – כן):</span> ${[[2, '2 שעות'], [6, '6 שעות'], [24, 'יום'], [72, '3 ימים'], [168, 'שבוע']].map(([h, l]) => `<button type="button" class="btn sm" data-mute="${h}">${l}</button>`).join('')}
+           <span class="nowrap"><input type="number" id="muteN" min="1" max="999" placeholder="מספר" style="width:70px"> <select id="muteU" style="width:auto"><option value="1">שעות</option><option value="24">ימים</option></select> <button type="button" class="btn sm" data-mute="custom">השתק</button></span>`}</div>
+      ${testOn ? `<div class="notice warn" style="margin-top:10px"><b>מצב בדיקה פעיל:</b> כל המיילים מגיעים רק אל ${esc(d.adminEmail || 'המנהל')}, ובנושא כתוב למי היו אמורים להגיע. כשהכל נראה טוב – לכבות למטה ב"הגדרות כלליות".</div>` : ''}
+      ${d.usersNoEmail.length ? `<p class="small muted" style="margin:8px 0 0">בלי כתובת מייל (לא יקבלו מיילים): ${d.usersNoEmail.map(esc).join(', ')} – אפשר להוסיף במסך <a href="#/users">עובדים</a>.</p>` : ''}
+      ${d.gasV3 !== '1' ? `<div class="notice warn" style="margin-top:10px"><b>צעד אחד אחרון (דקה, פעם אחת):</b> כדי שהמיילים יגיעו <b>מעוצבים ועם קובץ ההקלטה מצורף</b>, צריך להחליף את הקוד ב-script.google.com בקוד החדש – ההוראות בכרטיס "חיבור Gmail" למטה. עד אז המיילים נשלחים כטקסט פשוט, בלי קובץ.</div>` : ''}
+    </div>
+    <div class="card"><h2>מי מקבל ומתי</h2>
+      <p class="small muted">כל שורה – סוג מייל. מדליקים/מכבים במתג, ומשנים מספרים ישר בתוך המשפט. בשבת ובחג לא נשלח כלום (המיילים יוצאים אחרי).</p>
+      <div class="table-wrap"><table class="mm-table"><thead><tr><th style="width:52px">פעיל</th><th>מייל</th><th>מי מקבל</th><th>מתי</th></tr></thead><tbody>
+        ${MAIL_ROWS.map(([g, rows]) => `<tr class="mm-group"><td colspan="4">${g}</td></tr>${rows.map(rowHtml).join('')}`).join('')}
+      </tbody></table></div>
+      ${d.contactsWithEmail ? '' : '<p class="small muted">כרגע אין במערכת אנשים עם כתובת מייל – מיילים לאנשים לא יישלחו עד שיהיו (מעמודת מייל בקובץ או בעריכת איש קשר).</p>'}
+    </div>
+    <div class="card"><h2>🎨 עיצוב המייל</h2>
+      <div class="row" style="margin-bottom:10px;gap:8px;flex-wrap:wrap"><b>לעצב את:</b>
+        <div class="mm-tabs">${[['', 'כל המיילים (כללי)'], ['voicemail', '🎙️ הודעות קוליות'], ['worker', '👷 תזכורות לעובדים'], ['admin', '👔 מיילים למנהל'], ['contact', '📨 מיילים לאנשים']].map(([g, l]) => `<button type="button" class="btn sm ${g === '' ? 'primary' : ''}" data-grp="${g}">${l}</button>`).join('')}</div></div>
+      <div id="mmGrpBox" class="notice info small" hidden></div>
+      <div class="mm-design">
+        <div>
+          <div class="grid2" id="mmGrpExtra">
+            <div class="field"><label>שם השולח (מה שרואים בתיבת הדואר)</label><input type="text" id="mmFrom" placeholder="${esc(S.email_from_name || '')}"></div>
+            <div class="field" id="mmSubjWrap" hidden><label>נושא המייל ([שם] [טלפון])</label><input type="text" id="mmSubj" value="${esc(S.mail_subject_voicemail || 'הודעה קולית מ[שם]')}"></div>
+          </div>
+          <div class="mm-styles">${styleCard('classic', 'קלאסי', 'פס כותרת צבעוני')}${styleCard('minimal', 'נקי', 'לבן עם קו דק')}${styleCard('formal', 'רשמי', 'כותרת במרכז, מסגרת')}</div>
+          <div class="grid2">
+            <div class="field"><label>גופן</label>${sv('mail_font', d.fonts.map((f) => [f, f]))}</div>
+            <div class="field"><label>גודל טקסט</label>${sv('mail_font_size', [['14', 'קטן'], ['16', 'רגיל'], ['18', 'גדול'], ['20', 'גדול מאוד']])}</div>
+            <div class="field"><label>צבע ראשי (כותרת וכפתורים)</label><input type="color" data-k="mail_color" value="${esc(design('mail_color'))}"></div>
+            <div class="field"><label>צבע רקע מסביב</label><input type="color" data-k="mail_bg" value="${esc(design('mail_bg'))}"></div>
+            <div class="field"><label>כותרת (ריק = שם השולח)</label><input type="text" data-k="mail_header_title" value="${esc(design('mail_header_title'))}" placeholder="${esc(S.email_from_name || '')}"></div>
+            <div class="field"><label>שורה מתחת לכותרת</label><input type="text" data-k="mail_header_sub" value="${esc(design('mail_header_sub'))}"></div>
+            <div class="field"><label>חתימה (ריק = שם השולח)</label><input type="text" data-k="mail_footer" value="${esc(design('mail_footer'))}"></div>
+            <div class="field"><label>הערה בתחתית</label><input type="text" data-k="mail_footer_note" value="${esc(design('mail_footer_note'))}"></div>
+            <div class="field"><label>סמל המערכת בכותרת</label>${sv('mail_logo', [['1', 'להציג'], ['0', 'בלי']])}</div>
+            <div class="field"><label>קישורים</label>${sv('mail_buttons', [['1', 'ככפתור צבעוני'], ['0', 'כקישור רגיל']])}</div>
+          </div>
+        </div>
+        <div>
+          <div class="row" style="justify-content:space-between;margin-bottom:6px"><b>תצוגה מקדימה</b><span class="small muted" id="mmPrevSub"></span></div>
+          <iframe id="mmPrev" class="mm-prev" title="תצוגה מקדימה של המייל"></iframe>
+          <div class="row" style="margin-top:8px"><input type="email" id="mmTo" value="${esc(d.adminEmail || '')}" placeholder="כתובת" style="flex:1;min-width:180px"><button type="button" class="btn" id="mmSample">📧 שלח לי את הדוגמה</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="card"><h2>⚙️ הגדרות כלליות</h2>
+      <div class="grid2">
+        <div class="field"><label>מצב בדיקה</label>${sv('mail_test_mode', [['1', 'פעיל – הכל מגיע רק אליי'], ['0', 'כבוי – שולחים לנמענים האמיתיים']])}</div>
+        <div class="field"><label>מקסימום מיילים ביום (Gmail מאפשר עד 100)</label><input type="number" data-k="mail_daily_limit" value="${esc(S.mail_daily_limit || '90')}" min="1" max="500"></div>
+        <div class="field"><label>שבת וחג</label>${sv('mail_shabbat', [['1', 'לא לשלוח – לחכות לאחרי'], ['0', 'לשלוח כרגיל']])}</div>
+        <div class="field"><label>שם השולח</label><input type="text" data-k="email_from_name" value="${esc(S.email_from_name || '')}"></div>
+      </div>
+    </div>
+    <div class="card"><h2>📜 מיילים אחרונים</h2>
+      ${d.recent.length ? `<div class="table-wrap"><table><thead><tr><th>מתי</th><th>סוג</th><th>אל</th><th>נושא</th><th>מצב</th></tr></thead><tbody>
+        ${d.recent.map((o) => `<tr><td class="nowrap small">${fdate(o.sent_at || o.created_at)}</td><td class="small">${esc(KINDN[o.kind] || '')}</td><td class="small">${esc(o.to_name || o.contact_name || '')}<div class="muted" dir="ltr">${esc(o.to_email || '')}</div></td><td class="small">${esc(o.subject)}</td>
+          <td><span class="badge ${(STAT[o.status] || ['', ''])[1]}" ${o.error ? `title="${esc(o.error)}"` : ''}>${(STAT[o.status] || [o.status])[0]}</span></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">עוד לא נשלחו מיילים</div>'}
+    </div>
+    <div class="card"><h2>🔌 חיבור Gmail <span class="badge ${st ? 'pill-ok' : 'pill-off'}">${st ? 'פעיל' : 'לא מחובר'}</span></h2>
+      <div class="row"><input type="email" id="mmTest" value="${esc(d.adminEmail || '')}" placeholder="כתובת לבדיקה" style="width:260px"><button type="button" class="btn" id="mmTestBtn">שליחת מייל בדיקה</button>
+        ${st ? '<button type="button" class="btn danger" id="mmOff">כיבוי כל המיילים</button>' : ''}</div>
+      <details ${st && d.gasV3 === '1' ? '' : 'open'} style="margin-top:10px"><summary class="small"><b>הוראות התקנה / עדכון הקוד</b>${st ? ' (כבר מחובר ✓)' : ''}</summary>
+        ${st && d.gasV3 !== '1' ? `<div class="notice info small" style="margin:8px 0"><b>עדכון הקוד (פעם אחת, דקה):</b> נכנסים לפרויקט ב-<a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> ← מוחקים את הקוד ומדביקים את הקוד החדש למטה ← 💾 ← <b>פריסה (Deploy) ← ניהול פריסות (Manage deployments)</b> ← ✏️ ← בגרסה (Version) בוחרים <b>גרסה חדשה (New version)</b> ← <b>פריסה</b>. הכתובת נשארת אותה כתובת.</div>` : ''}
+        <ol class="small" style="line-height:1.9">
+          <li>נכנסים ל-<a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> עם חשבון ה-Gmail שממנו שולחים. נפתח פרויקט חדש.</li>
+          <li>מוחקים את מה שכתוב ומדביקים את הקוד למטה (כפתור "העתקה"). לוחצים 💾.</li>
+          <li><b>פריסה (Deploy) ← פריסה חדשה ← אפליקציית אינטרנט</b>. "ביצוע בתור": <b>אני</b>. "למי יש גישה": <b>כל אחד</b>. לוחצים פריסה ומאשרים גישה (Advanced ← Go to… ← Allow).</li>
+          <li>מעתיקים את כתובת אפליקציית האינטרנט ומדביקים כאן, שומרים, ושולחים מייל בדיקה.</li>
+        </ol>
+        <div class="field"><label>הקוד</label><textarea readonly id="mmCode" rows="8" dir="ltr" style="font-family:monospace;font-size:12px">${esc(script)}</textarea>
+          <button type="button" class="btn sm" id="mmCopy">📋 העתקה</button></div>
+        <div class="field"><label>כתובת אפליקציית האינטרנט (Web app URL)</label><input type="text" data-k="gas_url" dir="ltr" value="${esc(S.gas_url || '')}" placeholder="https://script.google.com/macros/s/.../exec"></div>
+      </details>
+    </div>
+    <div class="mm-save"><button type="button" class="btn primary" id="mmSave">💾 שמירת כל ההגדרות</button><span class="small muted" id="mmDirty"></span></div>`));
+  bindShell(); bindSetNav();
+  const root = document.querySelector('.set-body');
+  const collect = () => {
+    const out = {};
+    if (typeof stash === 'function') { stash(); Object.assign(out, global); for (const g of ['voicemail', 'worker', 'admin', 'contact']) out['mail_design_' + g] = JSON.stringify(groups[g] || {}); out.mail_subject_voicemail = document.getElementById('mmSubj').value; }
+    root.querySelectorAll('[data-k]').forEach((el) => {
+      const k = el.dataset.k; if (k.startsWith('_') || el.closest('.mm-design')) return;
+      if (el.type === 'radio') { if (el.checked) out[k] = el.value; return; }
+      out[k] = el.dataset.sw != null ? (el.checked ? '1' : '0') : el.value;
+    });
+    return out;
+  };
+  const designKeys = ['mail_style', 'mail_font', 'mail_font_size', 'mail_color', 'mail_bg', 'mail_header_title', 'mail_header_sub', 'mail_logo', 'mail_footer', 'mail_footer_note', 'mail_buttons'];
+  // עיצוב לפי סוג: '' = כללי (נשמר בהגדרות הרגילות); לכל סוג אחר – {own, from_name, ...עיצוב} (נשמר כ-mail_design_<סוג>)
+  const global = Object.fromEntries(designKeys.map((k) => [k, S[k] || '']));
+  const groups = d.groups || {};
+  let cur = '';
+  const fieldEl = (k) => root.querySelector(`[data-k="${k}"]`) || root.querySelector(`[data-k="${k}"]:checked`);
+  const readFields = () => { const o = {}; for (const k of designKeys) { if (k === 'mail_style') { const r = root.querySelector('[data-k="mail_style"]:checked'); o[k] = r ? r.value : ''; } else o[k] = root.querySelector(`[data-k="${k}"]`).value; } return o; };
+  const writeFields = (o) => { for (const k of designKeys) { if (k === 'mail_style') root.querySelectorAll('[data-k="mail_style"]').forEach((r) => (r.checked = r.value === o[k])); else root.querySelector(`[data-k="${k}"]`).value = o[k] || ''; } };
+  const stash = () => { const v = readFields(); if (cur === '') Object.assign(global, v); else if (groups[cur] && groups[cur].own) Object.assign(groups[cur], v);
+    if (cur !== '') { groups[cur] = groups[cur] || {}; groups[cur].from_name = document.getElementById('mmFrom').value; } };
+  const effective = (g) => (g && groups[g] && groups[g].own ? { ...global, ...Object.fromEntries(designKeys.filter((k) => groups[g][k]).map((k) => [k, groups[g][k]])) } : { ...global });
+  const showGroup = (g) => {
+    stash(); cur = g;
+    root.querySelectorAll('[data-grp]').forEach((b) => b.classList.toggle('primary', b.dataset.grp === g));
+    const box = document.getElementById('mmGrpBox');
+    const own = g && groups[g] && groups[g].own;
+    box.hidden = !g;
+    if (g) box.innerHTML = `<label><input type="checkbox" id="mmOwn" ${own ? 'checked' : ''}> עיצוב נפרד לסוג הזה</label> <span class="muted">– ${own ? 'השינויים כאן חלים רק על הסוג הזה.' : 'כרגע משתמש בעיצוב הכללי. סמן כדי לעצב אחרת.'}</span>`;
+    document.getElementById('mmFrom').value = g ? ((groups[g] || {}).from_name || '') : '';
+    document.getElementById('mmFrom').disabled = !g;
+    document.getElementById('mmFrom').placeholder = g ? (S.email_from_name || '') : 'השם הכללי נקבע ב"הגדרות כלליות" למטה';
+    document.getElementById('mmSubjWrap').hidden = g !== 'voicemail';
+    writeFields(effective(g));
+    root.querySelectorAll('.mm-design [data-k]').forEach((el) => (el.disabled = !!g && !own));
+    const ow = document.getElementById('mmOwn');
+    if (ow) ow.onchange = () => { groups[g] = groups[g] || {}; groups[g].own = ow.checked; if (ow.checked) Object.assign(groups[g], readFields()); const keep = cur; cur = ''; showGroup(keep); dirty(); };
+    preview();
+  };
+  let pt = null;
+  const preview = () => { clearTimeout(pt); pt = setTimeout(async () => {
+    const des = { ...(cur && !(groups[cur] && groups[cur].own) ? effective(cur) : readFields()), from_name: (cur && document.getElementById('mmFrom').value) || S.email_from_name || '' };
+    try { const r = await api('POST', '/api/mail/preview', { design: des, group: cur, subject: document.getElementById('mmSubj').value });
+      document.getElementById('mmPrev').srcdoc = r.html; document.getElementById('mmPrevSub').textContent = `נושא: ${r.subject || ''}`; } catch (_) { /* */ }
+  }, 250); };
+  root.querySelectorAll('[data-grp]').forEach((b) => (b.onclick = () => showGroup(b.dataset.grp)));
+  ['mmFrom', 'mmSubj'].forEach((id) => document.getElementById(id).addEventListener('input', () => { dirty(); preview(); }));
+  preview();
+  const dirty = () => { document.getElementById('mmDirty').textContent = 'יש שינויים שלא נשמרו'; };
+  root.querySelectorAll('[data-k]').forEach((el) => el.addEventListener(el.type === 'text' || el.type === 'number' || el.type === 'color' ? 'input' : 'change', () => {
+    if (el.dataset.sw != null) el.closest('tr').classList.toggle('mm-off', !el.checked);
+    if (el.dataset.k === 'email_voicemail') el.closest('tr').classList.toggle('mm-off', el.value === 'off');
+    if (designKeys.includes(el.dataset.k)) preview();
+    if (!el.dataset.k.startsWith('_')) dirty();
+  }));
+  const save = async () => { await api('PUT', '/api/settings', collect()); document.getElementById('mmDirty').textContent = ''; };
+  document.getElementById('mmSave').onclick = async () => { try { await save(); toast('נשמר'); renderMailManager(); } catch (e) { toast(e.message, true); } };
+  root.querySelectorAll('[data-tpl]').forEach((b) => (b.onclick = () => {
+    const k = b.dataset.tpl;
+    const m = modal(`<h2>נוסח המייל לאדם</h2><p class="small muted">אפשר להשתמש ב: <b>[שם] [פירוט] [סכום] [מוסד] [טלפון] [תוקף]</b>. [פירוט] = רשימת ההוראות שחזרו, שורה לכל אחת.</p>
+      <div class="field"><label>נושא</label><input type="text" name="s" value="${esc(S['mail_contact_' + k + '_subject'] || '')}"></div>
+      <div class="field"><label>תוכן</label><textarea name="b" rows="12">${esc(S['mail_contact_' + k + '_body'] || '')}</textarea></div>
+      <div class="modal-actions"><button class="btn primary" id="ok">שמירה</button><button class="btn" data-close>ביטול</button></div>`, 'wide');
+    m.querySelector('#ok').onclick = async () => {
+      try { await api('PUT', '/api/settings', { ['mail_contact_' + k + '_subject']: m.querySelector('[name=s]').value, ['mail_contact_' + k + '_body']: m.querySelector('[name=b]').value }); S['mail_contact_' + k + '_subject'] = m.querySelector('[name=s]').value; S['mail_contact_' + k + '_body'] = m.querySelector('[name=b]').value; m.remove(); toast('הנוסח נשמר'); }
+      catch (e) { toast(e.message, true); }
+    };
+  }));
+  document.getElementById('mmSample').onclick = async (e) => {
+    e.target.disabled = true;
+    try { await save(); const r = await api('POST', '/api/mail/sample', { to: document.getElementById('mmTo').value, group: cur }); toast(r.html === '1' ? 'הדוגמה נשלחה – בדוק את המייל' : 'נשלח, אבל בלי עיצוב – צריך לעדכן את הקוד ב-Gmail (ראה למטה)'); }
+    catch (err) { toast(err.message, true); }
+    e.target.disabled = false;
+  };
+  document.getElementById('mmTestBtn').onclick = async () => {
+    try { await save(); await api('POST', '/api/settings/test-email', { to: document.getElementById('mmTest').value }); toast('מייל הבדיקה נשלח'); renderMailManager(); } catch (err) { toast(err.message, true); }
+  };
+  const off = document.getElementById('mmOff');
+  if (off) off.onclick = async () => { if (!confirm('לכבות את כל המיילים? שום מייל לא יישלח עד שליחת מייל בדיקה מחדש.')) return; try { await api('POST', '/api/settings/disable-email'); toast('המיילים כובו'); renderMailManager(); } catch (err) { toast(err.message, true); } };
+  root.querySelectorAll('[data-mute]').forEach((b) => (b.onclick = async () => {
+    let h = b.dataset.mute === 'custom' ? (+document.getElementById('muteN').value || 0) * +document.getElementById('muteU').value : +b.dataset.mute;
+    if (b.dataset.mute === 'custom' && !h) { toast('כמה זמן להשתיק?', true); return; }
+    try { await api('PUT', '/api/settings', { mail_mute_until: h ? String(Date.now() + h * 3600e3) : '0' }); toast(h ? 'המיילים הושתקו' : 'ההשתקה בוטלה'); renderMailManager(); } catch (e) { toast(e.message, true); }
+  }));
+  document.getElementById('mmCopy').onclick = () => navigator.clipboard.writeText(document.getElementById('mmCode').value).then(() => toast('הקוד הועתק'));
 }
 
 // ---------- ניהול הודעות קוליות: כל נוסח במקום אחד, מסודר לפי סוג ----------
@@ -1337,6 +1485,7 @@ async function route() {
     else if (h.startsWith('#/admin') && can('admin_dashboard')) await renderAdminDash();
     else if (h.startsWith('#/control') && can('control')) await renderControl();
     else if (h.startsWith('#/voice')) await renderVoice();
+    else if (h.startsWith('#/settings/mail') && isAdmin()) await renderMailManager();
     else if (h.startsWith('#/settings/voice') && isAdmin()) await renderVoiceManager();
     else if ((h.startsWith('#/settings/sources') || h.startsWith('#/sources')) && isAdmin()) await renderSources();
     else if ((h.startsWith('#/settings/automation') || h.startsWith('#/automation')) && isAdmin()) await renderAutomation();
