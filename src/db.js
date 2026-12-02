@@ -246,6 +246,10 @@ CREATE TABLE IF NOT EXISTS suppressed_keys (dedup_key TEXT PRIMARY KEY, created_
 // גם אם עמודות אחרות בקובץ השתנו (סטטוס, סיבה וכו')
 db.exec(`CREATE TABLE IF NOT EXISTS suppressed_core (id INTEGER PRIMARY KEY, core_key TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
 db.exec('CREATE INDEX IF NOT EXISTS idx_suppressed_core ON suppressed_core(core_key)');
+// חיובים שנמחקו – כל העמודות שאפשר לזהות לפיהן (לפי מה שנבחר בהגדרות הייבוא)
+db.exec(`CREATE TABLE IF NOT EXISTS suppressed_events (id INTEGER PRIMARY KEY, source_id INTEGER, ext_id TEXT, charge_date TEXT, amount REAL, charge_item TEXT,
+  reference TEXT, reason TEXT, method_status TEXT, payment_method TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_suppressed_events ON suppressed_events(ext_id, source_id)');
 db.exec(`CREATE TABLE IF NOT EXISTS unknown_messages (id INTEGER PRIMARY KEY, phone TEXT, recording_url TEXT, handled INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')))`);
 function addColumn(table, col, def) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);

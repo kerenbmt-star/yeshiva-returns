@@ -703,7 +703,7 @@ function renderMapping(data) {
         // קודם בודקים בלי לשמור: אם יש חיובים שכבר קיימים – שואלים, לא מדלגים לבד
         const chk = await api('POST', '/api/import/commit', { ...body, dry_run: true });
         let choice = { includeDup: false, deletedRows: [] };
-        if (chk.rows_duplicate > 0 || chk.rows_deleted > 0) {
+        if ((chk.dupMode === 'ask' && chk.rows_duplicate > 0) || (chk.delMode === 'ask' && chk.rows_deleted > 0)) {
           choice = await askImportChoices(chk);
           if (!choice) { reset(); return; }
         }
@@ -719,12 +719,12 @@ function renderMapping(data) {
 // מחזיר {includeDup, deletedRows} או null (ביטול)
 function askImportChoices(chk) {
   const cells = (x) => `<td>${esc(x.name || x.ext)}</td><td class="nowrap">${x.date ? esc(fdate(x.date)) : ''}</td><td>${esc(x.item)}</td><td class="num">${money(x.amount)}</td>`;
-  const dupHtml = chk.rows_duplicate ? `<h3>חיובים שכבר קיימים במערכת (${chk.rows_duplicate})</h3>
+  const dupHtml = chk.dupMode === 'ask' && chk.rows_duplicate ? `<h3>חיובים שכבר קיימים במערכת (${chk.rows_duplicate})</h3>
       <div class="table-wrap" style="max-height:200px"><table><thead><tr><th>שם</th><th>תאריך חיוב</th><th>סעיף</th><th class="num">סכום</th></tr></thead><tbody>${chk.dupList.map((x) => `<tr>${cells(x)}</tr>`).join('')}</tbody></table></div>
       <p style="margin:8px 0 4px"><strong>לבטל את הייבוא של החיובים הכפולים?</strong></p>
       <label class="nowrap"><input type="radio" name="dupc" value="skip" checked> כן – לא לקלוט אותם (מומלץ)</label>
       <label class="nowrap" style="margin-inline-start:14px"><input type="radio" name="dupc" value="add"> לא – לקלוט גם אותם שוב</label>` : '';
-  const delHtml = chk.rows_deleted ? `<h3 style="margin-top:14px">חיובים שמחקת בעבר (${chk.rows_deleted})</h3>
+  const delHtml = chk.delMode === 'ask' && chk.rows_deleted ? `<h3 style="margin-top:14px">חיובים שמחקת בעבר (${chk.rows_deleted})</h3>
       <p class="small muted">הם <strong>לא ייקלטו</strong>. אם מחקת בטעות ורוצה להחזיר – סמן אותם.</p>
       <label class="small"><input type="checkbox" id="delAll"> לסמן את כולם</label>
       <label class="small" style="margin-inline-start:14px"><input type="checkbox" id="delToday"> לסמן רק את מה שנמחק היום</label>
@@ -733,6 +733,7 @@ function askImportChoices(chk) {
   return new Promise((resolve) => {
     const bg = modal(`<h2>לפני הקליטה</h2>
       <p>בקובץ ${chk.rows_total} חיובים: <strong>${chk.rows_new}</strong> חדשים ייקלטו כרגיל.</p>
+      <p class="small muted">זיהוי לפי: מזהה איש קשר${(chk.matchFields || []).map((f) => ' + ' + ({ charge_date: 'תאריך חיוב', amount: 'סכום', charge_item: 'סעיף', reference: 'אסמכתא', reason: 'סיבה', method_status: 'מצב אמצעי תשלום', payment_method: 'אמצעי תשלום' }[f] || f)).join('')} · <a href="#/settings" onclick="state.setCat='import'">לשנות בהגדרות</a></p>
       ${dupHtml}${delHtml}
       <div class="modal-actions"><button class="btn primary" data-a="ok">המשך לקליטה</button><button class="btn" data-a="cancel">ביטול</button></div>`, 'wide');
     const all = bg.querySelector('#delAll');
@@ -863,6 +864,27 @@ async function renderSettings() {
       <input type="hidden" name="voice_days" id="voiceDays" value="${esc(s.voice_days)}">
       <div class="grid2">${inp('voice_hour_start', 'משעה', 'number', 'min="0" max="23"')}${inp('voice_hour_end', 'עד שעה', 'number', 'min="1" max="24"')}</div>
       <p class="small muted">שיחות שנשלחות מחוץ לזמנים האלה ממתינות ויוצאות אוטומטית בתחילת החלון הבא.</p>
+    </div>
+    <div class="card"><h2>📥 ייבוא קבצים – כפולים ומחוקים</h2>
+      <p class="small muted">לפני כל קליטה המערכת בודקת כל חיוב בקובץ מול מה שכבר במערכת ומול מה שמחקת בעבר. כאן קובעים מה לעשות בכל מקרה, ולפי מה לזהות.</p>
+      <div class="grid2">
+        ${sel('import_dup_mode', 'חיוב שכבר קיים במערכת (כפול)', [['ask', 'לשאול אותי בכל ייבוא (מומלץ)'], ['skip', 'לדלג עליו תמיד בלי לשאול'], ['add', 'לקלוט אותו תמיד בלי לשאול']])}
+        ${sel('import_deleted_mode', 'חיוב שמחקתי בעבר', [['ask', 'לא לקלוט, ולהראות לי רשימה לסימון מה להחזיר (מומלץ)'], ['skip', 'לא לקלוט אף פעם, בלי לשאול'], ['add', 'לקלוט אותו שוב תמיד']])}
+      </div>
+      <h3 style="margin-top:12px">לפי מה לזהות ש"זה אותו חיוב"</h3>
+      <p class="small muted"><strong>תמיד:</strong> אותו מזהה איש קשר ואותו סוג קובץ. <strong>בנוסף</strong> – כל העמודות שמסומנות "כן" צריכות להיות זהות.
+        יותר עמודות = זיהוי מחמיר יותר (פחות דברים ייחשבו כפולים). פחות עמודות = כל שינוי קטן בקובץ לא יטעה את המערכת.<br>
+        דוגמה עם ברירת המחדל: לאברהם חזרו 300 ₪ על "שכ"ל" בתאריך 20/11 → זה אותו חיוב בכל קובץ שבו מופיע 20/11 + 300 ₪ + שכ"ל, גם אם הסטטוס או הסיבה השתנו. חיוב של 20/12 – חיוב חדש.</p>
+      <div class="grid3">
+        ${sel('import_match_date', 'תאריך חיוב', [['1', 'כן'], ['0', 'לא']])}
+        ${sel('import_match_amount', 'סכום', [['1', 'כן'], ['0', 'לא']])}
+        ${sel('import_match_item', 'סעיף / סיווג', [['1', 'כן'], ['0', 'לא']])}
+        ${sel('import_match_reference', 'אסמכתא', [['0', 'לא'], ['1', 'כן']])}
+        ${sel('import_match_reason', 'סיבת ההחזרה', [['0', 'לא'], ['1', 'כן']])}
+        ${sel('import_match_status', 'מצב אמצעי התשלום', [['0', 'לא'], ['1', 'כן']])}
+        ${sel('import_match_method', 'אמצעי תשלום', [['0', 'לא'], ['1', 'כן']])}
+      </div>
+      <p class="small muted">ההגדרות חלות מהייבוא הבא. מחיקה של תיק או שורה נשמרת עם כל הפרטים, כך שאפשר לשנות כאן את אופן הזיהוי גם אחרי שמחקת.</p>
     </div>
     <div class="card"><h2>🕯️ שבת וחג – עצירה אוטומטית</h2>
       <div class="notice ${cal && cal.now && cal.now.blocked ? 'warn' : 'ok'}">${cal && cal.now && cal.now.blocked ? `<strong>עכשיו ${esc(cal.now.reason)}</strong> – שום שיחה לא יוצאת. השליחה תחזור ${esc(cal.now.untilLabel)} (ובתוך שעות השליחה).` : `השליחה פעילה.${cal && cal.next ? ` העצירה הקרובה: <strong>${esc(cal.next.reason)}</strong> – מ${esc(cal.next.from)} (${esc(cal.next.fromHeb)}) עד ${esc(cal.next.to)}.` : ''}`}</div>
@@ -1076,6 +1098,7 @@ const SET_CATS = [
   ['stt', '🎙️ תמלול', ['תמלול']],
   ['security', '🔑 כניסה ואבטחה', ['דרכי כניסה', 'אבטחה']],
   ['mail', '✉️ מייל', ['שירות מייל', 'SMTP']],
+  ['import', '📥 ייבוא קבצים', ['ייבוא קבצים']],
   ['backup', '💾 גיבוי וייצוא', ['גיבוי וייצוא']],
 ];
 function setNavHtml(active) {

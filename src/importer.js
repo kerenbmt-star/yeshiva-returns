@@ -225,40 +225,61 @@ function str(v) {
 }
 
 // ביצוע הייבוא בפועל
-// זהות בסיסית של חיוב: מקור + מזהה איש קשר + תאריך חיוב + סכום + סעיף (רק כשיש תאריך חיוב)
-const coreKey = (sourceId, extId, chargeDate, amount, chargeItem) => (chargeDate
-  ? [sourceId || 0, String(extId || '').trim(), chargeDate, Number(amount || 0).toFixed(2), String(chargeItem || '').trim()].join('|') : null);
-// שומרים את הזהות הבסיסית של חיובים שנמחקים (נקרא ממחיקת תיק / שורה)
+// ---------- זיהוי חיוב כפול / חיוב שנמחק ----------
+// לפי אילו עמודות מזהים שזה "אותו חיוב" (נבחר בהגדרות ← ייבוא קבצים). מזהה איש הקשר וסוג הקובץ – תמיד.
+const MATCH_FIELDS = [
+  ['charge_date', 'import_match_date', '1', 'תאריך חיוב'],
+  ['amount', 'import_match_amount', '1', 'סכום'],
+  ['charge_item', 'import_match_item', '1', 'סעיף / סיווג'],
+  ['reference', 'import_match_reference', '0', 'אסמכתא'],
+  ['reason', 'import_match_reason', '0', 'סיבת ההחזרה'],
+  ['method_status', 'import_match_status', '0', 'מצב אמצעי התשלום'],
+  ['payment_method', 'import_match_method', '0', 'אמצעי תשלום'],
+];
+function matchFields() {
+  const { getSetting: gs } = require('./db');
+  const f = MATCH_FIELDS.filter(([, k, def]) => (gs(k) ?? def) === '1').map(([f]) => f);
+  return f.length ? f : ['charge_date', 'amount', 'charge_item'];
+}
+const normF = (f, v) => (f === 'amount' ? Number(v || 0).toFixed(2) : String(v == null ? '' : v).replace(/\s+/g, ' ').trim());
+const matchKey = (fields, o) => fields.map((f) => normF(f, o[f])).join('|');
+const importMode = (k) => { const v = require('./db').getSetting(k); return ['ask', 'skip', 'add'].includes(v) ? v : 'ask'; };
+
+// שומרים חיובים שנמחקים (נקרא ממחיקת תיק / שורה) – כדי שלא יחזרו בייבוא הבא
 function suppressEvents(events, at = null) {
-  const ins0 = db.prepare("INSERT INTO suppressed_core (core_key, created_at) VALUES (?, COALESCE(?, datetime('now','localtime')))");
-  const ins = { run: (k) => ins0.run(k, at) };
+  const ins = db.prepare(`INSERT INTO suppressed_events (source_id, ext_id, charge_date, amount, charge_item, reference, reason, method_status, payment_method, created_at)
+    VALUES (?,?,?,?,?,?,?,?,?, COALESCE(?, datetime('now','localtime')))`);
   const ext = db.prepare('SELECT external_id FROM contacts WHERE id = ?');
   for (const e of events) {
-    const c = ext.get(e.contact_id);
-    const k = c && coreKey(e.source_id, c.external_id, e.charge_date, e.amount, e.charge_item);
-    if (k) ins.run(k);
+    const c = ext.get(e.contact_id); if (!c) continue;
+    ins.run(e.source_id || 0, String(c.external_id || '').trim(), e.charge_date || null, e.amount || 0, e.charge_item || null, e.reference || null, e.reason || null, e.method_status || null, e.payment_method || null, at);
   }
 }
-// חד-פעמי: חיובים שנמחקו לפני השינוי הזה
+// חד-פעמי: כל מה שנמחק עד היום (עם זמן המחיקה האמיתי)
 try {
   const { getSetting: gs, setSetting: ss } = require('./db');
-  if (gs('suppressed_core_backfill_v2') !== '1') {
+  if (gs('suppressed_events_backfill_v1') !== '1') {
     const rows = db.prepare("SELECT kind, snapshot_json, created_at FROM deleted_records WHERE kind IN ('event','case') ORDER BY id").all();
     db.transaction(() => {
-      db.prepare('DELETE FROM suppressed_core').run();
+      db.prepare('DELETE FROM suppressed_events').run();
       for (const r of rows) {
         let evs = []; try { const j = JSON.parse(r.snapshot_json || '{}'); evs = r.kind === 'event' ? [j] : (j.events || []); } catch (_) { /* */ }
         suppressEvents(evs, r.created_at);
       }
     })();
-    ss('suppressed_core_backfill_v2', '1');
+    ss('suppressed_events_backfill_v1', '1');
   }
 } catch (e) { console.error('[import] backfill', e.message); }
 
 class DryRun extends Error {}
 // dryRun: בודק בלי לשמור (כמה כפולים / נמחקו בעבר). includeDuplicates: לקלוט גם חיובים שזוהו ככפולים
 async function runImport({ buffer, filename, sheetName, mapping, periodLabel, userId, source, dryRun = false, includeDuplicates = false, includeDeletedRows = [] }) {
-  const includeDel = new Set((includeDeletedRows || []).map(Number));
+  // מה עושים עם כפולים / שנמחקו – לפי ההגדרות (לשאול = לפי מה שהמשתמש בחר בחלון)
+  const dupMode = importMode('import_dup_mode'), delMode = importMode('import_deleted_mode');
+  if (dupMode !== 'ask') includeDuplicates = dupMode === 'add';
+  const includeDel = new Set((delMode === 'ask' ? includeDeletedRows || [] : []).map(Number));
+  const includeAllDel = delMode === 'add';
+  const MF = matchFields();
   const isReturns = !source || source.kind === 'returns';
   const sheets = await readWorkbook(buffer, filename);
   const sheet = sheets.find((s) => s.name === sheetName) || sheets[0];
@@ -277,6 +298,7 @@ async function runImport({ buffer, filename, sheetName, mapping, periodLabel, us
   const stats = { rows_deleted: 0, rows_del_included: 0, rows_dup_included: 0, rows_total: 0, rows_imported: 0, rows_duplicate: 0, rows_error: 0, cases_created: 0, cases_updated: 0, contacts_created: 0, total_amount: 0, duplicate_amount: 0 };
   const errors = [];
   const occurrence = new Map(); const coreOcc = new Map();
+  const exCache = new Map(), delCache = new Map(); // לכל איש קשר: מפתח זיהוי → כמה קיימים / כמה נמחקו
   const dupList = [], delList = [];
 
   const q = {
@@ -290,9 +312,8 @@ async function runImport({ buffer, filename, sheetName, mapping, periodLabel, us
     touchCase: db.prepare('UPDATE cases SET updated_at = ? WHERE id = ?'),
     dupCheck: db.prepare('SELECT 1 FROM return_events WHERE dedup_key = ?'),
     delCheck: db.prepare('SELECT 1 FROM suppressed_keys WHERE dedup_key = ?'),
-    coreExisting: db.prepare(`SELECT COUNT(*) n FROM return_events e JOIN contacts c ON c.id = e.contact_id WHERE COALESCE(e.import_id, 0) <> ? AND c.external_id = ?
-      AND COALESCE(e.source_id, 0) = ? AND e.charge_date = ? AND printf('%.2f', e.amount) = ? AND COALESCE(e.charge_item, '') = ?`),
-    coreDeleted: db.prepare('SELECT COUNT(*) n, MAX(created_at) at FROM suppressed_core WHERE core_key = ?'),
+    existingOf: db.prepare(`SELECT e.* FROM return_events e JOIN contacts c ON c.id = e.contact_id WHERE COALESCE(e.import_id, 0) <> ? AND c.external_id = ? AND COALESCE(e.source_id, 0) = ?`),
+    deletedOf: db.prepare('SELECT * FROM suppressed_events WHERE ext_id = ? AND COALESCE(source_id, 0) = ?'),
     keyDeletedAt: db.prepare('SELECT created_at FROM suppressed_keys WHERE dedup_key = ?'),
     insEvent: db.prepare(`INSERT INTO return_events (contact_id, case_id, import_id, charge_date, amount, reason, reason_code, reference, bank, branch, account, raw_json, dedup_key,
       source_id, charge_item, payment_method, method_status, expiry) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`),
@@ -341,22 +362,26 @@ async function runImport({ buffer, filename, sheetName, mapping, periodLabel, us
       const occ = (occurrence.get(base) || 0) + 1;
       occurrence.set(base, occ);
       let dedupKey = crypto.createHash('sha1').update(base + '#' + occ).digest('hex');
-      // זיהוי לפי הזהות הבסיסית: n חיובים זהים בקובץ מול מה שכבר קיים ומה שנמחק
-      const ck = coreKey(sourceId, extId, chargeDate, amount, chargeItem);
-      let cOcc = 0, cExist = 0, cDel = 0, cDelAt = null;
-      if (ck) {
-        cOcc = (coreOcc.get(ck) || 0) + 1; coreOcc.set(ck, cOcc);
-        cExist = q.coreExisting.get(importId, extId, sourceId, chargeDate, amount.toFixed(2), chargeItem || '').n;
-        const d = q.coreDeleted.get(ck); cDel = d.n; cDelAt = d.at;
+      // זיהוי לפי העמודות שנבחרו בהגדרות: n חיובים זהים בקובץ מול מה שכבר קיים ומה שנמחק
+      const ck = `${sourceId}|${extId}|` + matchKey(MF, { charge_date: chargeDate, amount, charge_item: chargeItem, reference, reason, method_status: methodStatus, payment_method: payMethod });
+      const ckc = `${sourceId}|${extId}`;
+      if (!exCache.has(ckc)) {
+        const m = new Map(); for (const e of q.existingOf.all(importId, extId, sourceId)) { const k = `${ckc}|` + matchKey(MF, e); m.set(k, (m.get(k) || 0) + 1); }
+        const d = new Map(); for (const e of q.deletedOf.all(extId, sourceId)) { const k = `${ckc}|` + matchKey(MF, e); const x = d.get(k) || { n: 0, at: null }; x.n++; if (!x.at || e.created_at > x.at) x.at = e.created_at; d.set(k, x); }
+        exCache.set(ckc, m); delCache.set(ckc, d);
       }
-      const isDup = !!q.dupCheck.get(dedupKey) || (ck && cOcc <= cExist);
+      const cOcc = (coreOcc.get(ck) || 0) + 1; coreOcc.set(ck, cOcc);
+      const cExist = exCache.get(ckc).get(ck) || 0;
+      const dd = delCache.get(ckc).get(ck) || { n: 0, at: null };
+      const isDup = !!q.dupCheck.get(dedupKey) || cOcc <= cExist;
       const keyDel = q.keyDeletedAt.get(dedupKey);
-      const isDel = !isDup && (!!keyDel || (ck && cOcc <= cExist + cDel));
+      const cDelAt = dd.at;
+      const isDel = !isDup && (!!keyDel || cOcc <= cExist + dd.n);
       const label = { row: rowNum, name: fullName || '', ext: extId, amount, date: chargeDate, item: chargeItem || '' };
       if (isDel) {
         // חיוב שנמחק בעבר – לא נקלט, אלא אם המשתמש סימן אותו במפורש להחזרה
         stats.rows_deleted++; if (delList.length < 2000) delList.push({ ...label, deleted_at: cDelAt || (keyDel && keyDel.created_at) || null });
-        if (!includeDel.has(rowNum)) return;
+        if (!includeAllDel && !includeDel.has(rowNum)) return;
         dedupKey = crypto.createHash('sha1').update(`${base}#${occ}#undel-${importId}-${rowNum}`).digest('hex');
         stats.rows_del_included++;
       }
@@ -416,7 +441,7 @@ async function runImport({ buffer, filename, sheetName, mapping, periodLabel, us
   let txr;
   try { txr = tx(); } catch (e) {
     if (!(e instanceof DryRun)) throw e;
-    return { dryRun: true, rows_dup_included: 0, rows_total: stats.rows_total, rows_duplicate: stats.rows_duplicate, duplicate_amount: Math.round(stats.duplicate_amount * 100) / 100, rows_deleted: stats.rows_deleted, rows_new: stats.rows_imported, dupList, delList };
+    return { dryRun: true, dupMode, delMode, matchFields: MF, rows_dup_included: 0, rows_total: stats.rows_total, rows_duplicate: stats.rows_duplicate, duplicate_amount: Math.round(stats.duplicate_amount * 100) / 100, rows_deleted: stats.rows_deleted, rows_new: stats.rows_imported, dupList, delList };
   }
   const { importId, touched } = txr;
   if (source) {
@@ -429,4 +454,4 @@ async function runImport({ buffer, filename, sheetName, mapping, periodLabel, us
   return { importId, ...stats, total_amount: Math.round(stats.total_amount * 100) / 100, duplicate_amount: Math.round(stats.duplicate_amount * 100) / 100, errors: errors.slice(0, 100), sameFileImportedBefore: prevSameFile > 0 };
 }
 
-module.exports = { suppressEvents, coreKey, analyze, runImport, FIELDS, guessMapping, toIsoDate, toAmount, maskSensitive };
+module.exports = { MATCH_FIELDS, suppressEvents, analyze, runImport, FIELDS, guessMapping, toIsoDate, toAmount, maskSensitive };
