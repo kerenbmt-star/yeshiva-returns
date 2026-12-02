@@ -1534,6 +1534,8 @@ if (require.main === module) {
     console.log(`מערכת ההחזרות פועלת: http://localhost:${PORT}  (DB: ${DB_PATH})`);
     scheduler.start();
     setTimeout(() => yemot.syncIvrIfChanged(), 5000);
+    // בדיקה (קריאה בלבד): חיובים שנמחקו לפני היום וחזרו בייבוא מאוחר יותר
+    try { const r = require('./src/resurrected').find({ before: today() }); console.log('[resurrected]', JSON.stringify({ count: r.list.length, noDate: r.noDate, deletedKeys: r.deletedKeys, list: r.list })); } catch (e) { console.error('[resurrected]', e.message); }
     // שליחה חד-פעמית של דוגמאות קול (כשהמנהל אישר) – לפי משתנה סביבה, פעם אחת לכל ערך
     if (process.env.VOICE_SAMPLES_PHONE && getSetting('voice_samples_sent_for') !== process.env.VOICE_SAMPLES_PHONE) {
       setSetting('voice_samples_sent_for', process.env.VOICE_SAMPLES_PHONE);
