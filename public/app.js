@@ -339,7 +339,7 @@ async function loadTable() {
     <td class="num"><strong>${r.source_kind === 'payment_methods' && !r.total_amount ? '—' : money(r.total_amount)}</strong></td>
     <td><div class="reasons" title="${esc(srcLabel(r))}">${esc(srcLabel(r))}</div></td>
     <td><div class="reasons" title="${esc(r.reasons || r.methods)}">${esc(r.reasons || r.methods || '')}</div></td>
-    <td>${badge(r.status)}${voiceTag(r)}</td>
+    <td>${r.status === 'new' ? '' : badge(r.status)}${voiceTag(r)}</td>
     <td class="nowrap">${r.assignee ? esc(r.assignee) : '<span class="muted">—</span>'}</td>
     <td class="nowrap small">${r.last_action_at ? fdate(r.last_action_at.slice(0, 10)) : '<span class="muted">—</span>'}</td>
     <td class="nowrap small ${r.next_followup_date && r.next_followup_date <= t && !['resolved', 'unresolvable'].includes(r.status) ? 'overdue' : ''}">${r.next_followup_date ? fdate(r.next_followup_date) : '<span class="muted">—</span>'}</td>
