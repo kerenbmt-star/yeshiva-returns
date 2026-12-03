@@ -959,8 +959,8 @@ async function renderSettings() {
         ${sel('popup_sound', 'צליל', [['1', 'עם צליל'], ['0', 'בלי צליל']])}
         ${sel('popup_seconds', 'כמה זמן החלון נשאר', [['0', 'עד שסוגרים'], ['10', '10 שניות'], ['30', '30 שניות'], ['60', 'דקה']])}
       </div>
-      ${inp('popup_title', 'כותרת החלון', 'text', 'placeholder="📞 הודעה קולית חדשה"')}
-      <div class="field"><label>הטקסט בחלון</label><textarea name="popup_text" rows="3" placeholder="[שם] השאיר הודעה קולית.
+      ${inp('popup_title', 'כותרת החלון', 'text', 'placeholder="🎙️ [שם] השאיר הודעה"')}
+      <div class="field"><label>הטקסט בחלון</label><textarea name="popup_text" rows="3" placeholder="📞 [טלפון]
 [תמלול]">${esc(s.popup_text || '')}</textarea></div>
       <button type="button" class="btn sm" id="popupTest">👁️ הצגת דוגמה</button>
       <h3 style="margin-top:14px">🖥️ התראה על המסך – גם כשעובדים בתוכנה אחרת</h3>
@@ -1126,7 +1126,7 @@ async function renderSettings() {
       document.getElementById('pushTest').onclick = async () => { if (!(await ensurePush(true))) return; try { const r = await api('POST', '/api/push/test'); toast(r.sent ? 'נשלחה התראת בדיקה – היא תקפוץ בעוד רגע' : 'לא נמצא מכשיר מחובר'); } catch (e) { toast(e.message, true); } }; } }
   { const pt = document.getElementById('popupTest'); if (pt) pt.onclick = () => { const f = (x) => String(x).replace(/\[שם\]/g, 'ישראל ישראלי').replace(/\[טלפון\]/g, '050-1234567').replace(/\[תמלול\]/g, '"שלום, אני אסדר את התשלום מחר."');
     const g = (n) => (document.querySelector(`[name="${n}"]`) || {}).value;
-    showPopup({ title: f(g('popup_title') || '📞 הודעה קולית חדשה'), text: f(g('popup_text') || '[שם] השאיר הודעה קולית.\n[תמלול]'), link: '#/voice' }, { sound: g('popup_sound') !== '0', seconds: +(g('popup_seconds') || 0) }); }; }
+    showPopup({ title: f(g('popup_title') || '🎙️ [שם] השאיר הודעה'), text: f(g('popup_text') || '📞 [טלפון]\n[תמלול]'), link: '#/voice' }, { sound: g('popup_sound') !== '0', seconds: +(g('popup_seconds') || 0) }); }; }
   if (document.getElementById('testMail')) document.getElementById('testMail').onclick = async () => {
     try { await save(); await api('POST', '/api/settings/test-email', { to: document.getElementById('testTo').value }); toast('מייל הבדיקה נשלח – השליחה הופעלה'); renderSettings(); } catch (err) { toast(err.message, true); }
   };

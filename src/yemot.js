@@ -362,7 +362,7 @@ function pushVoicemail(userIds, caseId, ref) {
     const name = (row && row.full_name) || `מספר לא מזוהה (${(row && row.phone) || ''})`;
     const f = (x) => String(x).replace(/\[שם\]/g, name).replace(/\[טלפון\]/g, (row && row.phone) || '').replace(/\[תמלול\]/g, row && row.transcript ? `"${row.transcript}"` : '(התמלול בהכנה)').trim();
     const admIds = admins();
-    require('./push').send([...userIds, ...admIds], { title: f(getSetting('popup_title') || '📞 הודעה קולית חדשה'), body: f(getSetting('popup_text') || '[שם] השאיר הודעה קולית.\n[תמלול]'),
+    require('./push').send([...userIds, ...admIds], { title: f(getSetting('popup_title') || '🎙️ [שם] השאיר הודעה'), body: f(getSetting('popup_text') || '📞 [טלפון]\n[תמלול]'),
       url: caseId ? `/#/case/${caseId}` : '/#/voice', tag: ref || undefined }).catch(() => {});
   } catch (e) { console.error('[push] voicemail', e.message); }
 }

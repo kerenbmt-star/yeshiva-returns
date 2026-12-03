@@ -1262,7 +1262,8 @@ app.get('/api/push/key', (req, res) => { try { res.json({ key: require('./src/pu
 app.post('/api/push/subscribe', (req, res) => { try { require('./src/push').subscribe(req.user.id, (req.body || {}).sub); res.json({ ok: true }); } catch (e) { bad(res, e.message); } });
 app.post('/api/push/unsubscribe', (req, res) => { require('./src/push').unsubscribe((req.body || {}).endpoint); res.json({ ok: true }); });
 app.post('/api/push/test', wrap(async (req, res) => {
-  const n = await require('./src/push').send([req.user.id], { title: getSetting('popup_title') || '📞 הודעה קולית חדשה', body: 'זו התראת בדיקה – ככה זה ייראה כשמישהו ישאיר הודעה.', url: '/#/voice', tag: 'test' });
+  const f = (x) => String(x).replace(/\[שם\]/g, 'ישראל ישראלי').replace(/\[טלפון\]/g, '050-1234567').replace(/\[תמלול\]/g, '"שלום, אני אסדר את התשלום מחר."');
+  const n = await require('./src/push').send([req.user.id], { title: f(getSetting('popup_title') || '🎙️ [שם] השאיר הודעה'), body: f(getSetting('popup_text') || '📞 [טלפון]\n[תמלול]'), url: '/#/voice', tag: 'test' });
   res.json({ ok: true, sent: n });
 }));
 // חלון קופץ באתר: הודעות קוליות חדשות מאז הבדיקה הקודמת (הדפדפן שואל כל 30 שניות)
@@ -1270,7 +1271,7 @@ app.get('/api/popups', (req, res) => {
   const mine = 'n.kind = \'voicemail\' AND (n.user_id = ? OR (n.user_id IS NULL AND ? = 1))';
   const isAdm = req.user.role === 'admin' ? 1 : 0;
   const cfg = { enabled: getSetting('popup_enabled') !== '0', sound: getSetting('popup_sound') !== '0', seconds: +(getSetting('popup_seconds') || 0),
-    title: getSetting('popup_title') || '📞 הודעה קולית חדשה', text: getSetting('popup_text') || '[שם] השאיר הודעה קולית.\n[תמלול]' };
+    title: getSetting('popup_title') || '🎙️ [שם] השאיר הודעה', text: getSetting('popup_text') || '📞 [טלפון]\n[תמלול]' };
   const after = +req.query.after;
   if (!Number.isFinite(after) || after <= 0) return res.json({ last: (db.prepare(`SELECT MAX(n.id) m FROM notifications n WHERE ${mine}`).get(req.user.id, isAdm).m) || 0, items: [], cfg });
   const rows = db.prepare(`SELECT n.id, n.case_id, n.ref, n.message, n.created_at FROM notifications n WHERE ${mine} AND n.id > ? ORDER BY n.id LIMIT 10`).all(req.user.id, isAdm, after);
