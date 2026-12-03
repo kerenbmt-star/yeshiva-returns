@@ -1887,7 +1887,8 @@ async function renderVoice() {
   const replies = d.calls.filter((v) => (v.status === 'replied' || v.recording_url) && !v.handled);
   $app.innerHTML = shell('voice', `
     <div class="page-head"><div><h1>הודעות קוליות</h1><p class="sub">מי קיבל הודעה, מה הקיש, ומי השאיר תגובה ${isAdmin() ? '<button type="button" class="btn sm" id="vLayout">⚙️ סידור המסך</button>' : ''}</p></div>
-      ${can('send_voice') ? `<div class="row"><select id="vSrc" class="inline-select">${state.sources.filter((x) => x.active).map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="btn primary" id="vBulk">שליחה לכל התיקים החדשים בסוג</button></div>` : ''}</div>
+      </div>
+    <div class="vsearch"><input type="search" id="vtop" class="search" placeholder="🔍 חיפוש בכל ההודעות: שם, מזהה איש קשר, טלפון או מילה מהתמלול" value="${esc(state.vq || '')}"><span class="small muted" id="vtopN"></span></div>
     ${connected ? `<div class="notice info">${esc(d.status.label)}</div>` : `<div class="notice warn"><strong>שירות החיוג עדיין לא מחובר.</strong> בקשות שליחה נשמרות בתור, אבל לא מתבצעת שום שיחה עד לחיבור ספק (למשל ימות המשיח).</div>`}
     ${unkOpen.length ? `<div class="card" data-sec="unknown"><h2>הודעות ממספרים שאין להם תיק (${unkOpen.length})</h2><div class="table-wrap"><table><thead><tr><th>מתי</th><th>טלפון</th><th>מוסד</th><th>תמלול</th><th>הקלטה</th><th></th></tr></thead><tbody>
       ${unkOpen.map((m) => `<tr><td class="small nowrap">${fdate(m.created_at)}</td><td><span class="ltr">${esc(m.phone)}</span></td><td class="small">${esc(m.source_name || '—')}</td>
@@ -1897,11 +1898,11 @@ async function renderVoice() {
     ${(() => {
       // כל ההודעות שאנשים השאירו – גם אלה שכבר טופלו, גם ממספרים לא מוכרים
       const all = [
-        ...d.calls.filter((v) => v.recording_url || v.local_file || v.transcript).map((v) => ({ when: v.updated_at || v.created_at, who: v.contact_id ? `<a href="#/person/${v.contact_id}">${esc(v.full_name || '')}</a>` : esc(v.full_name || ''), phone: v.phone, src: v.source_name, tr: transcriptCell(v, 'call'), audio: `/api/voice/${v.id}/recording`, handled: v.handled })),
+        ...d.calls.filter((v) => v.recording_url || v.local_file || v.transcript).map((v) => ({ ext: v.external_id, when: v.updated_at || v.created_at, who: v.contact_id ? `<a href="#/person/${v.contact_id}">${esc(v.full_name || '')}</a>` : esc(v.full_name || ''), phone: v.phone, src: v.source_name, tr: transcriptCell(v, 'call'), audio: `/api/voice/${v.id}/recording`, handled: v.handled })),
         ...(unk || []).map((m) => ({ when: m.created_at, who: '<span class="muted">מספר לא מוכר</span>', phone: m.phone, src: m.source_name, tr: transcriptCell(m, 'unknown'), audio: (m.recording_url || m.local_file) ? `/api/voice/unknown/${m.id}/recording` : '', handled: m.handled })),
       ].sort((a, b) => String(b.when).localeCompare(String(a.when)));
       return `<div class="card" data-sec="allmsgs"><h2>כל ההודעות שהשאירו (${all.length})</h2>${all.length ? `<div class="table-wrap"><table><thead><tr><th>מתי</th><th>מי</th><th>טלפון</th><th>מוסד</th><th>תמלול</th><th>הקלטה</th><th>מצב</th></tr></thead><tbody>
-        ${all.map((r) => `<tr><td class="small nowrap">${fdate(r.when)}</td><td>${r.who}</td><td><span class="ltr">${esc(r.phone || '')}</span></td><td class="small">${esc(r.src || '—')}</td>
+        ${all.map((r) => `<tr data-s="${esc(r.ext || '')}"><td class="small nowrap">${fdate(r.when)}</td><td>${r.who}</td><td><span class="ltr">${esc(r.phone || '')}</span></td><td class="small">${esc(r.src || '—')}</td>
           <td class="small" style="max-width:340px">${r.tr}</td><td>${can('listen_recordings') && r.audio ? `<audio controls preload="none" src="${r.audio}" style="height:32px;max-width:200px"></audio>` : ''}</td>
           <td>${r.handled ? '<span class="badge st-resolved">טופל</span>' : '<span class="badge pill-mid">ממתין</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">עדיין לא השאירו הודעות</div>'}</div>`;
     })()}
@@ -1914,7 +1915,6 @@ async function renderVoice() {
           ['st-in_progress', `השאירו הודעה: ${d.calls.filter((v) => v.digit_pressed === '1').length}`, { vdg: '1' }], ['st-new', `עברו למשרד: ${d.calls.filter((v) => v.digit_pressed === '2').length}`, { vdg: '2' }],
         ].map(([cls, label, f]) => `<button type="button" class="badge ${cls} vfilter" data-f='${JSON.stringify(f)}' title="להציג רק את אלה">${label}</button>`).join('')}</div>`; })()}
       <div class="toolbar">
-        <input type="search" id="vq" class="search" placeholder="חיפוש: שם, טלפון, מזהה או מילה מהתמלול" value="${esc(state.vq || '')}">
         <select id="vst" class="inline-select"><option value="">כל המצבים</option><option value="answered_any" ${state.vst === 'answered_any' ? 'selected' : ''}>ענו (כולל השאירו תגובה)</option><option value="pending_any" ${state.vst === 'pending_any' ? 'selected' : ''}>מחייג / ממתין</option>${Object.entries(VOICE_ST).map(([k, l]) => `<option value="${k}" ${state.vst === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
         <select id="vtr" class="inline-select"><option value="">כל סוגי ההודעות</option>${Object.entries(TRIGGER).map(([k, l]) => `<option value="${k}" ${state.vtr === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
         <select id="vls" class="inline-select"><option value="">כל ההאזנות</option>${[['full', 'שמע הכל'], ['partial', 'שמע חלק'], ['early', 'ניתק בהתחלה']].map(([k, l]) => `<option value="${k}" ${state.vls === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
@@ -1949,7 +1949,15 @@ async function renderVoice() {
     document.querySelectorAll('#vlist [data-vx]').forEach((b) => b.addEventListener('click', async () => { await api('DELETE', `/api/voice/${b.dataset.vx}`); renderVoice(); }));
   };
   let vt;
-  document.getElementById('vq').oninput = (e) => { clearTimeout(vt); vt = setTimeout(() => { state.vq = e.target.value; drawList(); }, 200); };
+  // חיפוש אחד למעלה – מסנן את כל החלקים במסך (וגם את הרשימה עם הסינונים)
+  const norm = (x) => String(x || '').toLowerCase().replace(/[-\s"'״׳]/g, '');
+  const filterSecs = () => {
+    const q = norm(state.vq); let shown = 0, total = 0;
+    document.querySelectorAll('[data-sec]:not([data-sec="calls"]) tbody tr').forEach((tr) => { total++; const ok = !q || norm(tr.textContent + ' ' + (tr.dataset.s || '')).includes(q); tr.hidden = !ok; if (ok) shown++; });
+    const n = document.getElementById('vtopN'); if (n) n.textContent = q ? `נמצאו ${shown} הודעות שהשאירו` : '';
+  };
+  filterSecs();
+  document.getElementById('vtop').oninput = (e) => { clearTimeout(vt); vt = setTimeout(() => { state.vq = e.target.value; drawList(); filterSecs(); }, 200); };
   [['vst', 'vst'], ['vtr', 'vtr'], ['vls', 'vls'], ['vdg', 'vdg'], ['vsr', 'vsr'], ['vfrom', 'vfrom'], ['vto', 'vto']].forEach(([id, k]) => (document.getElementById(id).onchange = (e) => { state[k] = e.target.value; drawList(); }));
   // לחיצה על תגית צבעונית / על סוג ההודעה / על המוסד = סינון לפיהם
   const applyFilter = (f) => { Object.assign(state, { vst: '', vls: '', vdg: '', vtr: '', vsr: '' }, f); renderVoice().then(() => { const l = document.getElementById('vlist'); if (l) l.scrollIntoView({ behavior: 'smooth', block: 'start' }); }); };
@@ -1981,7 +1989,7 @@ function listenBadge(v) {
 function voiceTable(list) {
   const DIG = (v) => (v.digit_pressed ? (v.recording_url || v.local_file || v.transcript ? 'השאיר הודעה' : 'עבר למשרד') : '');
   return `<div class="table-wrap"><table><thead><tr><th>נשלח</th><th>אדם</th><th>סוג</th><th>אופן</th><th>טלפון</th><th>מצב</th><th>הקשה</th><th>תמלול</th><th>הקלטה</th><th></th></tr></thead><tbody>
-    ${list.map((v) => `<tr><td class="nowrap small">${fdate(v.created_at)}${v.sent_by ? `<div class="muted">${esc(v.sent_by)}</div>` : ''}</td><td><a href="#/case/${v.case_id}">${esc(v.full_name)}</a></td><td class="small">${v.source_id ? `<a href="#" data-fsrc="${v.source_id}" title="להציג רק את המוסד הזה">${esc(v.source_name || '')}</a>` : esc(v.source_name || '')}</td>
+    ${list.map((v) => `<tr data-s="${esc(v.external_id || '')}"><td class="nowrap small">${fdate(v.created_at)}${v.sent_by ? `<div class="muted">${esc(v.sent_by)}</div>` : ''}</td><td><a href="#/case/${v.case_id}">${esc(v.full_name)}</a></td><td class="small">${v.source_id ? `<a href="#" data-fsrc="${v.source_id}" title="להציג רק את המוסד הזה">${esc(v.source_name || '')}</a>` : esc(v.source_name || '')}</td>
       <td class="small"><a href="#" data-ftr="${esc(v.trigger || '')}" title="להציג רק את סוג ההודעה הזה">${esc(TRIGGER[v.trigger] || v.trigger || '')}</a>${v.reminder_no ? ' ' + v.reminder_no : ''}${(() => { try { const n = JSON.parse(v.event_ids || '[]').length; return n > 1 ? `<div class="muted">מאוחדת: ${n} הוראות</div>` : ''; } catch (_) { return ''; } })()}</td>
       <td><span class="ltr">${esc(v.phone)}</span></td>
       <td><span class="badge ${VOICE_CLS[v.status] || ''}">${esc(VOICE_ST[v.status] || v.status)}</span>${listenBadge(v)}${v.error ? `<div class="small" style="color:var(--danger)">${esc(v.error)}</div>` : ''}</td><td class="small">${DIG(v)}</td>

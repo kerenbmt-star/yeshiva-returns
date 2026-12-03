@@ -296,3 +296,5 @@ input[type=color] { width: 60px; height: 34px; padding: 2px; }
 .lay-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border, #e5e7eb); }
 .push-ban { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); z-index: 999; background: var(--card, #fff); border: 1px solid var(--border, #e5e7eb); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.15); padding: 10px 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; max-width: calc(100% - 32px); font-size: 14px; }
 .vtag-left { color: #b45309; font-weight: 600; }
+.vsearch { display: flex; gap: 10px; align-items: center; margin: 0 0 12px; }
+.vsearch .search { flex: 1; max-width: 640px; font-size: 15px; padding: 10px 14px; }
