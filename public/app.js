@@ -266,7 +266,7 @@ async function renderDashboard() {
       <select id="fSource" class="inline-select"><option value="">כל סוגי הקבצים</option>${state.sources.map((x) => `<option value="${x.id}" ${String(x.id) === state.source ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
       <select id="fAssignee" class="inline-select"><option value="">כל המטפלים</option><option value="none" ${state.assignee === 'none' ? 'selected' : ''}>ללא מטפל</option>
         ${state.users.map((u) => `<option value="${u.id}" ${String(u.id) === state.assignee ? 'selected' : ''}>${esc(u.full_name)}</option>`).join('')}</select>
-      <select id="fVoice" class="inline-select"><option value="">הודעה קולית – הכל</option><option value="none" ${state.voice === 'none' ? 'selected' : ''}>📵 עוד לא נשלחה הודעה</option><option value="sent" ${state.voice === 'sent' ? 'selected' : ''}>📞 כבר נשלחה הודעה</option></select>
+      <select id="fVoice" class="inline-select"><option value="">הודעה קולית – הכל</option><option value="none" ${state.voice === 'none' ? 'selected' : ''}>📵 עוד לא נשלחה הודעה</option><option value="sent" ${state.voice === 'sent' ? 'selected' : ''}>📞 כבר נשלחה הודעה</option><option value="left" ${state.voice === 'left' ? 'selected' : ''}>🎙️ השאיר הודעה</option><option value="left_open" ${state.voice === 'left_open' ? 'selected' : ''}>🎙️ השאיר הודעה – ממתין לטיפול</option></select>
       <input type="search" class="search" id="q" placeholder="חיפוש: שם, מזהה או טלפון" value="${esc(state.q)}">
     </div>
     <div id="bulk"></div>
@@ -287,17 +287,50 @@ function voiceTag(r) {
   const [st, at, ls] = String(r.last_voice || '').split('|');
   const L = { queued: 'ממתינה לשליחה', sending: 'בשליחה', sent: 'נשלחה', answered: 'ענה', no_answer: 'לא ענה', replied: 'הגיב', failed: 'נכשלה' };
   const heard = ls === 'full' ? ' · שמע הכל' : '';
-  return `<div class="vtag" title="${r.voice_count} הודעות קוליות · האחרונה ${esc(at ? fdate(at) : '')}">📞 ${esc(L[st] || 'נשלחה')}${heard}${r.voice_count > 1 ? ` (${r.voice_count})` : ''}</div>`;
+  const left = r.left_msg == null ? '' : `<div class="vtag ${+r.left_msg ? '' : 'vtag-left'}" title="האדם השאיר הודעה קולית">🎙️ השאיר הודעה${+r.left_msg ? ' · טופל ✓' : ' · ממתין לטיפול'}</div>`;
+  const office = r.went_office ? '<div class="vtag" title="לחץ לעבור למשרד">☎️ עבר למשרד</div>' : '';
+  return `<div class="vtag" title="${r.voice_count} הודעות קוליות · האחרונה ${esc(at ? fdate(at) : '')}">📞 ${esc(L[st] || 'נשלחה')}${heard}${r.voice_count > 1 ? ` (${r.voice_count})` : ''}</div>${left}${office}`;
 }
+// ---------- התראות על המסך (Windows / טלפון) – גם כשעובדים בתוכנה אחרת ----------
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+let pushActive = false;
+const b64ToU8 = (b) => { const p = '='.repeat((4 - (b.length % 4)) % 4); const r = atob((b + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
+async function ensurePush(ask) {
+  if (!pushSupported()) { if (ask) toast('הדפדפן הזה לא תומך בהתראות על המסך. מומלץ Chrome או Edge.', true); return false; }
+  let perm = Notification.permission;
+  if (perm === 'default' && ask) perm = await Notification.requestPermission();
+  if (perm !== 'granted') { if (ask) toast(perm === 'denied' ? 'ההתראות חסומות בדפדפן. לחץ על סמל המנעול ליד כתובת האתר ← התראות ← לאפשר.' : 'לא אושר', true); return false; }
+  try {
+    const reg = await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready;
+    const { key } = await api('GET', '/api/push/key');
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(key) });
+    await api('POST', '/api/push/subscribe', { sub: sub.toJSON() });
+    pushActive = true; return true;
+  } catch (e) { if (ask) toast('לא הצלחתי להפעיל התראות: ' + e.message, true); return false; }
+}
+function pushBanner() {
+  if (!pushSupported() || Notification.permission !== 'default' || document.getElementById('pushBan')) return;
+  try { if (localStorage.getItem('pushBanHide') === '1') return; } catch (_) { /* */ }
+  const el = document.createElement('div'); el.id = 'pushBan'; el.className = 'push-ban';
+  el.innerHTML = `🔔 <span>שיקפוץ חלון על המסך כשמישהו משאיר הודעה קולית – <b>גם כשאתה עובד בתוכנה אחרת</b>?</span> <button type="button" class="btn sm primary" id="pbYes">להפעיל</button> <button type="button" class="btn sm" id="pbNo">לא עכשיו</button>`;
+  document.body.appendChild(el);
+  el.querySelector('#pbYes').onclick = async () => { el.remove(); if (await ensurePush(true)) toast('ההתראות הופעלו במחשב הזה ✓'); };
+  el.querySelector('#pbNo').onclick = () => { el.remove(); try { localStorage.setItem('pushBanHide', '1'); } catch (_) { /* */ } };
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.go) location.href = e.data.go; });
+
 // ---------- חלון קופץ כשמישהו משאיר הודעה קולית (בודק כל 30 שניות) ----------
 let popupTimer = null, popupLast = 0;
 function startPopups() {
   if (popupTimer || !state.me) return;
+  if (pushSupported() && Notification.permission === 'granted') ensurePush(false); else setTimeout(pushBanner, 2500);
   const tick = async () => {
     if (!state.me) return;
     try {
       const r = await api('GET', '/api/popups?after=' + popupLast);
-      if (popupLast && r.cfg.enabled) r.items.forEach((it) => showPopup(it, r.cfg));
+      // כשההתראה של Windows פעילה והאתר ברקע – מספיקה ההתראה של Windows (שלא יקפוץ פעמיים)
+      if (popupLast && r.cfg.enabled && !(pushActive && document.hidden)) r.items.forEach((it) => showPopup(it, r.cfg));
       popupLast = r.last || popupLast;
     } catch (_) { /* */ }
   };
@@ -930,6 +963,10 @@ async function renderSettings() {
       <div class="field"><label>הטקסט בחלון</label><textarea name="popup_text" rows="3" placeholder="[שם] השאיר הודעה קולית.
 [תמלול]">${esc(s.popup_text || '')}</textarea></div>
       <button type="button" class="btn sm" id="popupTest">👁️ הצגת דוגמה</button>
+      <h3 style="margin-top:14px">🖥️ התראה על המסך – גם כשעובדים בתוכנה אחרת</h3>
+      <p class="small muted">חלון של Windows (או של הטלפון) עם צליל, שקופץ גם כשהאתר ברקע או סגור – כל עוד הדפדפן (Chrome / Edge) פועל במחשב. כל עובד מפעיל פעם אחת במחשב שלו. לחיצה על ההתראה פותחת את ההודעה במערכת.</p>
+      ${sel('push_enabled', 'התראות על המסך', [['1', 'פעיל'], ['0', 'כבוי לכולם']])}
+      <div class="row"><button type="button" class="btn sm primary" id="pushOn">🔔 הפעלה במחשב הזה</button><button type="button" class="btn sm" id="pushTest">📨 שליחת התראת בדיקה</button><span class="small muted" id="pushState"></span></div>
     </div>
     <div class="card"><h2>📥 ייבוא קבצים – כפולים ומחוקים</h2>
       <p class="small muted">לפני כל קליטה המערכת בודקת כל חיוב בקובץ מול מה שכבר במערכת ומול מה שמחקת בעבר. כאן קובעים מה לעשות בכל מקרה, ולפי מה לזהות.</p>
@@ -1083,6 +1120,10 @@ async function renderSettings() {
   const acc = form.querySelector('[name=accent_color]'); if (acc) acc.onchange = () => applyAccent(acc.value);
   const refreshPrefs = async () => { try { const r = await api('GET', '/api/me'); state.prefs = r.prefs || {}; applyAccent(state.prefs.accent); } catch (_) { /* */ } };
   document.getElementById('sf').onsubmit = async (e) => { e.preventDefault(); try { await save(); await refreshPrefs(); toast('ההגדרות נשמרו'); renderSettings(); } catch (err) { toast(err.message, true); } };
+  { const st = document.getElementById('pushState');
+    if (st) { st.textContent = !pushSupported() ? 'הדפדפן הזה לא תומך' : Notification.permission === 'granted' ? '✓ מופעל במחשב הזה' : Notification.permission === 'denied' ? 'חסום בדפדפן – צריך לאפשר בסמל המנעול' : 'עוד לא הופעל במחשב הזה';
+      document.getElementById('pushOn').onclick = async () => { if (await ensurePush(true)) { st.textContent = '✓ מופעל במחשב הזה'; toast('ההתראות הופעלו ✓'); } };
+      document.getElementById('pushTest').onclick = async () => { if (!(await ensurePush(true))) return; try { const r = await api('POST', '/api/push/test'); toast(r.sent ? 'נשלחה התראת בדיקה – היא תקפוץ בעוד רגע' : 'לא נמצא מכשיר מחובר'); } catch (e) { toast(e.message, true); } }; } }
   { const pt = document.getElementById('popupTest'); if (pt) pt.onclick = () => { const f = (x) => String(x).replace(/\[שם\]/g, 'ישראל ישראלי').replace(/\[טלפון\]/g, '050-1234567').replace(/\[תמלול\]/g, '"שלום, אני אסדר את התשלום מחר."');
     const g = (n) => (document.querySelector(`[name="${n}"]`) || {}).value;
     showPopup({ title: f(g('popup_title') || '📞 הודעה קולית חדשה'), text: f(g('popup_text') || '[שם] השאיר הודעה קולית.\n[תמלול]'), link: '#/voice' }, { sound: g('popup_sound') !== '0', seconds: +(g('popup_seconds') || 0) }); }; }

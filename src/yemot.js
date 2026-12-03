@@ -348,7 +348,24 @@ setInterval(() => { try { sweepPendingTranscripts(); } catch (e) { console.error
 setTimeout(() => { try { sweepPendingTranscripts(); } catch (_) { /* */ } }, 20e3).unref();
 const savedReply = () => `id_list_message=${ttsList(...M().toParts(M().setting('ivr_record_saved')))}&go_to_folder=hangup`;
 const menuPrompt = (opts) => opts.map((o) => o.text);
-const notifyUsers = (userIds, caseId, msg, kind = 'voice', ref = null) => { for (const u of [...new Set(userIds.filter(Boolean))]) db.prepare('INSERT INTO notifications (user_id, case_id, kind, message, ref) VALUES (?,?,?,?,?)').run(u, caseId, kind, msg, ref); };
+const notifyUsers = (userIds, caseId, msg, kind = 'voice', ref = null) => {
+  const ids = [...new Set(userIds.filter(Boolean))];
+  for (const u of ids) db.prepare('INSERT INTO notifications (user_id, case_id, kind, message, ref) VALUES (?,?,?,?,?)').run(u, caseId, kind, msg, ref);
+  if (kind === 'voicemail') pushVoicemail(ids, caseId, ref);
+};
+// התראה על המסך (Windows / טלפון) – גם כשהאתר סגור או כשעובדים בתוכנה אחרת. הנוסח = נוסח החלון הקופץ מההגדרות
+function pushVoicemail(userIds, caseId, ref) {
+  try {
+    const [t, rid] = String(ref || '').split(':');
+    const row = t === 'voice_calls' ? db.prepare('SELECT v.phone, v.transcript, ct.full_name FROM voice_calls v LEFT JOIN contacts ct ON ct.id = v.contact_id WHERE v.id = ?').get(+rid)
+      : db.prepare('SELECT phone, transcript, NULL full_name FROM unknown_messages WHERE id = ?').get(+rid);
+    const name = (row && row.full_name) || `מספר לא מזוהה (${(row && row.phone) || ''})`;
+    const f = (x) => String(x).replace(/\[שם\]/g, name).replace(/\[טלפון\]/g, (row && row.phone) || '').replace(/\[תמלול\]/g, row && row.transcript ? `"${row.transcript}"` : '(התמלול בהכנה)').trim();
+    const admIds = admins();
+    require('./push').send([...userIds, ...admIds], { title: f(getSetting('popup_title') || '📞 הודעה קולית חדשה'), body: f(getSetting('popup_text') || '[שם] השאיר הודעה קולית.\n[תמלול]'),
+      url: caseId ? `/#/case/${caseId}` : '/#/voice', tag: ref || undefined }).catch(() => {});
+  } catch (e) { console.error('[push] voicemail', e.message); }
+}
 const admins = () => db.prepare("SELECT id FROM users WHERE role='admin' AND active=1").all().map((u) => u.id);
 const sourceWorkers = (sid) => {
   if (!sid) return [];

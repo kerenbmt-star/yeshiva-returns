@@ -250,7 +250,9 @@ const CASE_LIST_SQL = `
     (SELECT COUNT(*) FROM return_events e WHERE e.case_id = c.id) events_count,
     (SELECT GROUP_CONCAT(r, ' | ') FROM (SELECT DISTINCT COALESCE(reason, reason_code) r FROM return_events e WHERE e.case_id = c.id AND COALESCE(reason, reason_code) IS NOT NULL)) reasons,
     (SELECT v.status || '|' || v.created_at || '|' || COALESCE(v.listen_status, '') FROM voice_calls v WHERE ${VC_OF_CASE} ORDER BY v.id DESC LIMIT 1) last_voice,
-    (SELECT COUNT(*) FROM voice_calls v WHERE ${VC_OF_CASE}) voice_count
+    (SELECT COUNT(*) FROM voice_calls v WHERE ${VC_OF_CASE}) voice_count,
+    (SELECT COALESCE(v.handled, 0) FROM voice_calls v WHERE ${VC_OF_CASE} AND (v.recording_url IS NOT NULL OR v.transcript IS NOT NULL OR v.digit_pressed = '1') ORDER BY v.id DESC LIMIT 1) left_msg,
+    (SELECT 1 FROM voice_calls v WHERE ${VC_OF_CASE} AND v.digit_pressed IS NOT NULL AND v.digit_pressed <> '1' AND v.status = 'replied' LIMIT 1) went_office
   FROM cases c JOIN contacts ct ON ct.id = c.contact_id LEFT JOIN users u ON u.id = c.assigned_user_id LEFT JOIN sources s ON s.id = c.source_id`;
 
 app.get('/api/cases', (req, res) => {
@@ -277,6 +279,8 @@ app.get('/api/cases', (req, res) => {
   // סינון לפי הודעה קולית: none = עוד לא נשלחה אף הודעה על התיק, sent = כבר נשלחה
   if (voice === 'none') where.push(`NOT EXISTS (SELECT 1 FROM voice_calls v WHERE ${VC_OF_CASE})`);
   else if (voice === 'sent') where.push(`EXISTS (SELECT 1 FROM voice_calls v WHERE ${VC_OF_CASE})`);
+  else if (voice === 'left') where.push(`EXISTS (SELECT 1 FROM voice_calls v WHERE ${VC_OF_CASE} AND (v.recording_url IS NOT NULL OR v.transcript IS NOT NULL OR v.digit_pressed = '1'))`);
+  else if (voice === 'left_open') where.push(`EXISTS (SELECT 1 FROM voice_calls v WHERE ${VC_OF_CASE} AND (v.recording_url IS NOT NULL OR v.transcript IS NOT NULL OR v.digit_pressed = '1') AND COALESCE(v.handled, 0) = 0)`);
   if (assignee === 'none') where.push('c.assigned_user_id IS NULL');
   else if (assignee) { where.push('c.assigned_user_id = ?'); params.push(+assignee); }
   if (q.trim()) {
@@ -1253,6 +1257,14 @@ app.get('/api/notifications', (req, res) => {
     WHERE n.user_id = ? OR (n.user_id IS NULL AND ? = 1) ORDER BY n.read_at IS NOT NULL, n.id DESC LIMIT 200`).all(req.user.id, req.user.role === 'admin' ? 1 : 0);
   res.json(rows);
 });
+// ---------- התראות על המסך (Web Push) ----------
+app.get('/api/push/key', (req, res) => { try { res.json({ key: require('./src/push').keys(), mine: require('./src/push').count(req.user.id) }); } catch (e) { bad(res, e.message); } });
+app.post('/api/push/subscribe', (req, res) => { try { require('./src/push').subscribe(req.user.id, (req.body || {}).sub); res.json({ ok: true }); } catch (e) { bad(res, e.message); } });
+app.post('/api/push/unsubscribe', (req, res) => { require('./src/push').unsubscribe((req.body || {}).endpoint); res.json({ ok: true }); });
+app.post('/api/push/test', wrap(async (req, res) => {
+  const n = await require('./src/push').send([req.user.id], { title: getSetting('popup_title') || '📞 הודעה קולית חדשה', body: 'זו התראת בדיקה – ככה זה ייראה כשמישהו ישאיר הודעה.', url: '/#/voice', tag: 'test' });
+  res.json({ ok: true, sent: n });
+}));
 // חלון קופץ באתר: הודעות קוליות חדשות מאז הבדיקה הקודמת (הדפדפן שואל כל 30 שניות)
 app.get('/api/popups', (req, res) => {
   const mine = 'n.kind = \'voicemail\' AND (n.user_id = ? OR (n.user_id IS NULL AND ? = 1))';
@@ -1454,7 +1466,7 @@ app.get('/api/imports', (req, res) => {
 
 // ---------- הגדרות ----------
 const TEXT_KEYS = Object.keys(MSG.DEFAULTS);
-const SETTING_KEYS = [...TEXT_KEYS, 'popup_enabled', 'popup_sound', 'popup_seconds', 'popup_title', 'popup_text', 'voice_layout', 'mail_mute_until', 'mail_subject_voicemail', 'mail_design_voicemail', 'mail_design_worker', 'mail_design_admin', 'mail_design_contact', 'mail_style', 'mail_font', 'mail_font_size', 'mail_color', 'mail_bg', 'mail_header_title', 'mail_header_sub', 'mail_logo', 'mail_footer', 'mail_footer_note', 'mail_buttons', 'mail_test_mode', 'mail_daily_limit', 'mail_shabbat', 'mail_weekly_day', 'mail_worker_alert_days', 'mail_worker_alert_min', 'mail_contact_reminder_days', 'mail_contact_reminder_max', 'mail_contact_expiry_days', 'mail_morning', 'mail_nudge', 'mail_urgent', 'mail_stale', 'mail_new_case', 'mail_callback', 'mail_admin_daily', 'mail_weekly', 'mail_escalation', 'mail_worker_alert', 'mail_failures', 'mail_contact_return', 'mail_contact_reminder', 'mail_contact_expiry', 'mail_contact_return_subject', 'mail_contact_return_body', 'mail_contact_reminder_subject', 'mail_contact_reminder_body', 'mail_contact_expiry_subject', 'mail_contact_expiry_body', 'email_from_name', 'gas_url', 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
+const SETTING_KEYS = [...TEXT_KEYS, 'push_enabled', 'popup_enabled', 'popup_sound', 'popup_seconds', 'popup_title', 'popup_text', 'voice_layout', 'mail_mute_until', 'mail_subject_voicemail', 'mail_design_voicemail', 'mail_design_worker', 'mail_design_admin', 'mail_design_contact', 'mail_style', 'mail_font', 'mail_font_size', 'mail_color', 'mail_bg', 'mail_header_title', 'mail_header_sub', 'mail_logo', 'mail_footer', 'mail_footer_note', 'mail_buttons', 'mail_test_mode', 'mail_daily_limit', 'mail_shabbat', 'mail_weekly_day', 'mail_worker_alert_days', 'mail_worker_alert_min', 'mail_contact_reminder_days', 'mail_contact_reminder_max', 'mail_contact_expiry_days', 'mail_morning', 'mail_nudge', 'mail_urgent', 'mail_stale', 'mail_new_case', 'mail_callback', 'mail_admin_daily', 'mail_weekly', 'mail_escalation', 'mail_worker_alert', 'mail_failures', 'mail_contact_return', 'mail_contact_reminder', 'mail_contact_expiry', 'mail_contact_return_subject', 'mail_contact_return_body', 'mail_contact_reminder_subject', 'mail_contact_reminder_body', 'mail_contact_expiry_subject', 'mail_contact_expiry_body', 'email_from_name', 'gas_url', 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
   'office_phone', 'part_pause', 'show_hebrew_dates', 'accent_color', 'admin_home', 'session_days', 'daily_call_limit', 'retry_unanswered_hours', 'retry_unanswered_max', 'min_days_between_auto', 'warm_check', 'callback_same_minutes', 'google_client_id', 'shabbat_stop_minutes', 'shabbat_resume', 'block_chol_hamoed', 'block_tisha_bav', 'tts_rate', 'tts_voice', 'google_tts_key', 'google_tts_voice', 'transcription_mode', 'stt_openai_key', 'stt_openai_model', 'tab_icons', 'yemot_system', 'yemot_password', 'yemot_template_id', 'yemot_ivr_path', 'yemot_caller_id', 'nedarim_target', 'email_provider', 'brevo_api_key', 'email_from_name', 'new_contact_days', 'escalate_days', 'morning_hour', 'nudge_hour', 'urgent_hours', 'org_name', 'stale_days', 'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_pass', 'smtp_from', 'phone_provider', 'phone_api_url', 'phone_api_key', 'phone_caller_id', 'phone_message'];
 app.get('/api/settings', auth.requireAdmin, (req, res) => {
   const out = {};
