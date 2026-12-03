@@ -238,6 +238,8 @@ function canSeeCase(user, caseId) {
   return !!db.prepare(`SELECT 1 FROM cases c WHERE c.id = ? AND ${sc.sql}`).get(caseId, ...sc.params);
 }
 
+// הודעות קוליות של תיק (לא כולל חימום / קוד כניסה / שיחה נכנסת / שבוטלו)
+const VC_OF_CASE = `v.trigger NOT IN ('warmup','login_code','inbound') AND v.status <> 'cancelled' AND (v.case_id = c.id OR instr(',' || replace(replace(replace(COALESCE(v.case_ids,''),'[',''),']',''),' ','') || ',', ',' || c.id || ',') > 0)`;
 const CASE_LIST_SQL = `
   SELECT c.id, c.status, c.assigned_user_id, u.full_name assignee, c.last_action_at, c.next_followup_date, c.followup_time, c.attempts, c.created_at,
     c.source_id, s.name source_name, s.kind source_kind,
@@ -246,11 +248,13 @@ const CASE_LIST_SQL = `
     ct.id contact_id, ct.external_id, ct.full_name, ct.phone1, ct.phone2, ct.phone3, ct.city, ct.bad_phones,
     (SELECT COALESCE(SUM(amount),0) FROM return_events e WHERE e.case_id = c.id) total_amount,
     (SELECT COUNT(*) FROM return_events e WHERE e.case_id = c.id) events_count,
-    (SELECT GROUP_CONCAT(r, ' | ') FROM (SELECT DISTINCT COALESCE(reason, reason_code) r FROM return_events e WHERE e.case_id = c.id AND COALESCE(reason, reason_code) IS NOT NULL)) reasons
+    (SELECT GROUP_CONCAT(r, ' | ') FROM (SELECT DISTINCT COALESCE(reason, reason_code) r FROM return_events e WHERE e.case_id = c.id AND COALESCE(reason, reason_code) IS NOT NULL)) reasons,
+    (SELECT v.status || '|' || v.created_at || '|' || COALESCE(v.listen_status, '') FROM voice_calls v WHERE ${VC_OF_CASE} ORDER BY v.id DESC LIMIT 1) last_voice,
+    (SELECT COUNT(*) FROM voice_calls v WHERE ${VC_OF_CASE}) voice_count
   FROM cases c JOIN contacts ct ON ct.id = c.contact_id LEFT JOIN users u ON u.id = c.assigned_user_id LEFT JOIN sources s ON s.id = c.source_id`;
 
 app.get('/api/cases', (req, res) => {
-  const { view = 'active', q = '', assignee = '', status = '', source = '' } = req.query;
+  const { view = 'active', q = '', assignee = '', status = '', source = '', voice = '' } = req.query;
   const sc = scope(req.user);
   const where = [sc.sql];
   const params = [...sc.params];
@@ -270,6 +274,9 @@ app.get('/api/cases', (req, res) => {
     default: break;
   }
   if (status && STATUSES[status]) { where.push('c.status = ?'); params.push(status); }
+  // סינון לפי הודעה קולית: none = עוד לא נשלחה אף הודעה על התיק, sent = כבר נשלחה
+  if (voice === 'none') where.push(`NOT EXISTS (SELECT 1 FROM voice_calls v WHERE ${VC_OF_CASE})`);
+  else if (voice === 'sent') where.push(`EXISTS (SELECT 1 FROM voice_calls v WHERE ${VC_OF_CASE})`);
   if (assignee === 'none') where.push('c.assigned_user_id IS NULL');
   else if (assignee) { where.push('c.assigned_user_id = ?'); params.push(+assignee); }
   if (q.trim()) {
@@ -370,8 +377,9 @@ app.put('/api/events/:id', P('edit_contacts'), (req, res) => {
   const item = b.charge_item != null ? String(b.charge_item).trim() || null : e.charge_item;
   let expiry = e.expiry;
   if (b.expiry_month !== undefined) { const m = String(b.expiry_month || '').match(/^(\d{4})-(\d{2})$/); expiry = m ? `${m[2]}/${m[1].slice(2)}` : null; }
-  db.prepare('UPDATE return_events SET charge_item = ?, expiry = ? WHERE id = ?').run(item, expiry, e.id);
-  const ch = [item !== e.charge_item ? `סעיף: ${e.charge_item || '—'} ← ${item || '—'}` : '', expiry !== e.expiry ? `תוקף: ${e.expiry || '—'} ← ${expiry || '—'}` : ''].filter(Boolean).join(' · ');
+  const reason = b.reason != null ? String(b.reason).trim().slice(0, 300) || null : e.reason;
+  db.prepare('UPDATE return_events SET charge_item = ?, expiry = ?, reason = ? WHERE id = ?').run(item, expiry, reason, e.id);
+  const ch = [item !== e.charge_item ? `סעיף: ${e.charge_item || '—'} ← ${item || '—'}` : '', reason !== e.reason ? `סיבה: ${e.reason || '—'} ← ${reason || '—'}` : '', expiry !== e.expiry ? `תוקף: ${e.expiry || '—'} ← ${expiry || '—'}` : ''].filter(Boolean).join(' · ');
   if (ch) logAction(e.case_id, req.user.id, 'note', `עדכון הוראה: ${ch}`);
   res.json({ ok: true });
 });
@@ -852,7 +860,8 @@ function saveSource(id, b) {
   const fields = { name: (b.name || '').trim(), kind: b.kind === 'payment_methods' ? 'payment_methods' : 'returns', default_assignee_id: b.default_assignee_id ? +b.default_assignee_id : null,
     callback_phone: b.callback_phone || null, voice_message: b.voice_message || null, nedarim_target: b.nedarim_target || null, callback_days: Math.max(1, Math.min(30, +b.callback_days || 3)) };
   if (b.config && typeof b.config === 'object') {
-    const c = {};
+    // מתחילים מההגדרות הקיימות – כך נוסחים שנערכים בניהול הודעות קוליות לא נמחקים בשמירת המוסד
+    let c = {}; try { const ex = db.prepare('SELECT config_json FROM sources WHERE id = ?').get(id); c = JSON.parse((ex && ex.config_json) || '{}') || {}; } catch (_) { c = {}; }
     for (const k of Object.keys(MSG.SOURCE_DEFAULTS)) if (k in b.config) c[k] = b.config[k];
     if ('allow_record' in c) c.allow_record = !!c.allow_record;
     if ('reminders_enabled' in c) c.reminders_enabled = !!c.reminders_enabled;
@@ -876,21 +885,34 @@ function saveSource(id, b) {
 }
 app.post('/api/sources', auth.requireAdmin, (req, res) => { try { res.json({ ok: true, id: db.transaction(() => saveSource(null, req.body || {}))() }); } catch (e) { bad(res, e.message); } });
 // ---------- ניהול הודעות קוליות: כל הנוסחים במקום אחד + תצוגה "כך זה יישמע" ----------
-const SOURCE_TEXT_KEYS = ['greeting', 'msg_single', 'msg_multi', 'closing_text', 'office_option', 'transfer_text', 'main_option', 'institution'];
+const SOURCE_TEXT_KEYS = ['greeting', 'msg_single', 'msg_multi', 'closing_text', 'reminder_texts', 'office_option', 'transfer_text', 'main_option', 'institution'];
 app.get('/api/voice-texts', auth.requireAdmin, (req, res) => {
   const values = Object.fromEntries(Object.keys(MSG.DEFAULTS).map((k) => [k, MSG.setting(k)]));
   const sources = db.prepare('SELECT id, name, kind, active, config_json FROM sources ORDER BY active DESC, name').all().map((x) => {
     let c = {}; try { c = JSON.parse(x.config_json || '{}'); } catch (_) { c = {}; }
-    return { id: x.id, name: x.name, kind: x.kind, active: x.active, texts: Object.fromEntries(SOURCE_TEXT_KEYS.map((k) => [k, c[k] != null ? c[k] : ''])), effective: MSG.sourceConfig(x) };
+    return { id: x.id, name: x.name, kind: x.kind, active: x.active, texts: Object.fromEntries(SOURCE_TEXT_KEYS.map((k) => [k, c[k] == null ? '' : Array.isArray(c[k]) ? c[k].join('\n') : c[k]])), effective: MSG.sourceConfig(x) };
   });
-  res.json({ defaults: MSG.DEFAULTS, values, sources, orgName: getSetting('org_name') || '' });
+  let rules = []; try { rules = JSON.parse(getSetting('msg_rules') || '[]'); } catch (_) { rules = []; }
+  res.json({ defaults: MSG.DEFAULTS, values, sources, orgName: getSetting('org_name') || '', abbr: MSG.abbrList(), rules });
+});
+// ראשי תיבות ותוספות לפי תנאי – נשמרים מניהול הודעות קוליות
+app.put('/api/voice-texts/extras', auth.requireAdmin, (req, res) => {
+  const b = req.body || {};
+  if (Array.isArray(b.abbr)) setSetting('tts_abbr', JSON.stringify(b.abbr.map((x) => [String(x[0] || '').trim().slice(0, 30), String(x[1] || '').trim().slice(0, 120)]).filter((x) => x[0] && x[1]).slice(0, 200)));
+  if (Array.isArray(b.rules)) setSetting('msg_rules', JSON.stringify(b.rules.map((r) => ({ enabled: r.enabled !== false, source_id: +r.source_id || null, text: String(r.text || '').slice(0, 500),
+    where: ['after_request', 'before_thanks', 'end'].includes(r.where) ? r.where : 'after_request', with_others: !!r.with_others })).filter((r) => r.source_id && r.text.trim()).slice(0, 30)));
+  res.json({ ok: true });
 });
 app.put('/api/sources/:id/texts', auth.requireAdmin, (req, res) => {
   const x = db.prepare('SELECT * FROM sources WHERE id = ?').get(+req.params.id);
   if (!x) return bad(res, 'לא נמצא', 404);
   let c = {}; try { c = JSON.parse(x.config_json || '{}'); } catch (_) { c = {}; }
   const b = req.body || {};
-  for (const k of SOURCE_TEXT_KEYS) if (k in b) { const v = String(b[k] == null ? '' : b[k]).slice(0, 2000); if (k === 'closing_text') c[k] = v; else if (v.trim()) c[k] = v; else delete c[k]; }
+  for (const k of SOURCE_TEXT_KEYS) if (k in b) {
+    const v = String(b[k] == null ? '' : b[k]).slice(0, 2000);
+    if (k === 'reminder_texts') { const lines = v.split('\n').map((x) => x.trim()).filter(Boolean); if (lines.length) c[k] = lines; else delete c[k]; }
+    else if (k === 'closing_text') c[k] = v; else if (v.trim()) c[k] = v; else delete c[k];
+  }
   db.prepare('UPDATE sources SET config_json = ? WHERE id = ?').run(JSON.stringify(c), x.id);
   res.json({ ok: true });
 });
@@ -1011,7 +1033,7 @@ app.get('/api/voice', P('voice'), (req, res) => {
     return true;
   }).slice(0, 5000);
   const hide = !auth.can(req.user, 'listen_recordings');
-  res.json({ status: integ.phoneStatus(), window: sendWindow(), mode: getSetting('send_mode') || 'unified', calls: hide ? rows.map((r) => ({ ...r, transcript: null, recording_url: null, local_file: null })) : rows });
+  res.json({ layout: (() => { try { return JSON.parse(getSetting('voice_layout') || 'null'); } catch (_) { return null; } })(), status: integ.phoneStatus(), window: sendWindow(), mode: getSetting('send_mode') || 'unified', calls: hide ? rows.map((r) => ({ ...r, transcript: null, recording_url: null, local_file: null })) : rows });
 });
 // כמה אנשים יקבלו הודעה מקובץ שיובא (אחרי איחוד לפי אדם)
 function importContacts(importId, user) {
@@ -1231,6 +1253,27 @@ app.get('/api/notifications', (req, res) => {
     WHERE n.user_id = ? OR (n.user_id IS NULL AND ? = 1) ORDER BY n.read_at IS NOT NULL, n.id DESC LIMIT 200`).all(req.user.id, req.user.role === 'admin' ? 1 : 0);
   res.json(rows);
 });
+// חלון קופץ באתר: הודעות קוליות חדשות מאז הבדיקה הקודמת (הדפדפן שואל כל 30 שניות)
+app.get('/api/popups', (req, res) => {
+  const mine = 'n.kind = \'voicemail\' AND (n.user_id = ? OR (n.user_id IS NULL AND ? = 1))';
+  const isAdm = req.user.role === 'admin' ? 1 : 0;
+  const cfg = { enabled: getSetting('popup_enabled') !== '0', sound: getSetting('popup_sound') !== '0', seconds: +(getSetting('popup_seconds') || 0),
+    title: getSetting('popup_title') || '📞 הודעה קולית חדשה', text: getSetting('popup_text') || '[שם] השאיר הודעה קולית.\n[תמלול]' };
+  const after = +req.query.after;
+  if (!Number.isFinite(after) || after <= 0) return res.json({ last: (db.prepare(`SELECT MAX(n.id) m FROM notifications n WHERE ${mine}`).get(req.user.id, isAdm).m) || 0, items: [], cfg });
+  const rows = db.prepare(`SELECT n.id, n.case_id, n.ref, n.message, n.created_at FROM notifications n WHERE ${mine} AND n.id > ? ORDER BY n.id LIMIT 10`).all(req.user.id, isAdm, after);
+  const seen = new Set();
+  const items = rows.filter((n) => { const k = n.ref || n.id; if (seen.has(k)) return false; seen.add(k); return true; }).map((n) => {
+    const [t, rid] = String(n.ref || '').split(':');
+    const row = t === 'voice_calls' ? db.prepare('SELECT v.phone, v.transcript, v.transcript_status, ct.full_name, v.contact_id FROM voice_calls v LEFT JOIN contacts ct ON ct.id = v.contact_id WHERE v.id = ?').get(+rid)
+      : t === 'unknown_messages' ? db.prepare('SELECT phone, transcript, transcript_status, NULL full_name FROM unknown_messages WHERE id = ?').get(+rid) : null;
+    const name = (row && row.full_name) || (row ? 'מספר לא מזוהה (' + (row.phone || '') + ')' : '');
+    const tr = row && row.transcript ? `"${row.transcript}"` : (row && row.transcript_status === 'pending' ? '(התמלול בהכנה)' : '');
+    const fillP = (x) => String(x).replace(/\[שם\]/g, name).replace(/\[טלפון\]/g, (row && row.phone) || '').replace(/\[תמלול\]/g, tr).trim();
+    return { id: n.id, title: fillP(cfg.title), text: fillP(cfg.text) || n.message, link: n.case_id ? `#/case/${n.case_id}` : '#/voice' };
+  });
+  res.json({ last: rows.length ? rows[rows.length - 1].id : after, items, cfg });
+});
 app.post('/api/notifications/read', (req, res) => {
   const ids = (req.body.ids || []).map(Number);
   const stmt = db.prepare('UPDATE notifications SET read_at = ? WHERE id = ? AND (user_id = ? OR (user_id IS NULL AND ? = 1))');
@@ -1411,7 +1454,7 @@ app.get('/api/imports', (req, res) => {
 
 // ---------- הגדרות ----------
 const TEXT_KEYS = Object.keys(MSG.DEFAULTS);
-const SETTING_KEYS = [...TEXT_KEYS, 'mail_mute_until', 'mail_subject_voicemail', 'mail_design_voicemail', 'mail_design_worker', 'mail_design_admin', 'mail_design_contact', 'mail_style', 'mail_font', 'mail_font_size', 'mail_color', 'mail_bg', 'mail_header_title', 'mail_header_sub', 'mail_logo', 'mail_footer', 'mail_footer_note', 'mail_buttons', 'mail_test_mode', 'mail_daily_limit', 'mail_shabbat', 'mail_weekly_day', 'mail_worker_alert_days', 'mail_worker_alert_min', 'mail_contact_reminder_days', 'mail_contact_reminder_max', 'mail_contact_expiry_days', 'mail_morning', 'mail_nudge', 'mail_urgent', 'mail_stale', 'mail_new_case', 'mail_callback', 'mail_admin_daily', 'mail_weekly', 'mail_escalation', 'mail_worker_alert', 'mail_failures', 'mail_contact_return', 'mail_contact_reminder', 'mail_contact_expiry', 'mail_contact_return_subject', 'mail_contact_return_body', 'mail_contact_reminder_subject', 'mail_contact_reminder_body', 'mail_contact_expiry_subject', 'mail_contact_expiry_body', 'email_from_name', 'gas_url', 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
+const SETTING_KEYS = [...TEXT_KEYS, 'popup_enabled', 'popup_sound', 'popup_seconds', 'popup_title', 'popup_text', 'voice_layout', 'mail_mute_until', 'mail_subject_voicemail', 'mail_design_voicemail', 'mail_design_worker', 'mail_design_admin', 'mail_design_contact', 'mail_style', 'mail_font', 'mail_font_size', 'mail_color', 'mail_bg', 'mail_header_title', 'mail_header_sub', 'mail_logo', 'mail_footer', 'mail_footer_note', 'mail_buttons', 'mail_test_mode', 'mail_daily_limit', 'mail_shabbat', 'mail_weekly_day', 'mail_worker_alert_days', 'mail_worker_alert_min', 'mail_contact_reminder_days', 'mail_contact_reminder_max', 'mail_contact_expiry_days', 'mail_morning', 'mail_nudge', 'mail_urgent', 'mail_stale', 'mail_new_case', 'mail_callback', 'mail_admin_daily', 'mail_weekly', 'mail_escalation', 'mail_worker_alert', 'mail_failures', 'mail_contact_return', 'mail_contact_reminder', 'mail_contact_expiry', 'mail_contact_return_subject', 'mail_contact_return_body', 'mail_contact_reminder_subject', 'mail_contact_reminder_body', 'mail_contact_expiry_subject', 'mail_contact_expiry_body', 'email_from_name', 'gas_url', 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
   'office_phone', 'part_pause', 'show_hebrew_dates', 'accent_color', 'admin_home', 'session_days', 'daily_call_limit', 'retry_unanswered_hours', 'retry_unanswered_max', 'min_days_between_auto', 'warm_check', 'callback_same_minutes', 'google_client_id', 'shabbat_stop_minutes', 'shabbat_resume', 'block_chol_hamoed', 'block_tisha_bav', 'tts_rate', 'tts_voice', 'google_tts_key', 'google_tts_voice', 'transcription_mode', 'stt_openai_key', 'stt_openai_model', 'tab_icons', 'yemot_system', 'yemot_password', 'yemot_template_id', 'yemot_ivr_path', 'yemot_caller_id', 'nedarim_target', 'email_provider', 'brevo_api_key', 'email_from_name', 'new_contact_days', 'escalate_days', 'morning_hour', 'nudge_hour', 'urgent_hours', 'org_name', 'stale_days', 'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_pass', 'smtp_from', 'phone_provider', 'phone_api_url', 'phone_api_key', 'phone_caller_id', 'phone_message'];
 app.get('/api/settings', auth.requireAdmin, (req, res) => {
   const out = {};

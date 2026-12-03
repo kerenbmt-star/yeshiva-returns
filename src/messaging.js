@@ -124,6 +124,46 @@ function cacheSegments(parts, variables) {
 }
 // ---------- בניית ההודעה ----------
 // trigger: manual / auto_reminder / monthly_no_method / expiry / inbound
+// ---------- ראשי תיבות: מה שכתוב → מה שנאמר בטלפון (נערך בניהול הודעות קוליות) ----------
+const ABBR_DEFAULTS = [['שכ"ל', 'שכר לימוד'], ['ת"ת', 'תלמוד תורה'], ['הו"ק', 'הוראת קבע'], ['אכ"מ', 'אין כיסוי מספיק'], ['ב"ס', 'בית ספר']];
+function abbrList() {
+  try { const j = JSON.parse(getSetting('tts_abbr') || 'null'); if (Array.isArray(j)) return j.filter((x) => Array.isArray(x) && x[0] && x[1]); } catch (_) { /* */ }
+  return ABBR_DEFAULTS;
+}
+const reEsc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+let abbrCache = { key: null, list: [] };
+function expandAbbr(text) {
+  let t = String(text == null ? '' : text);
+  const raw = getSetting('tts_abbr') || '';
+  if (abbrCache.key !== raw) {
+    abbrCache = { key: raw, list: abbrList().map(([from, to]) => {
+      // גרש/גרשיים בכל צורה (" ״ ' ׳), אפשר עם אות שימוש לפני (ל, ב, ו, ה, מ, ש) – "לת"ת" → "לתלמוד תורה"
+      const pat = reEsc(String(from).trim()).replace(/["'״׳]/g, '["\'״׳]');
+      return { re: new RegExp(`(^|[^א-ת])([ולבהמש]?)${pat}(?![א-ת])`, 'g'), to: String(to).trim() };
+    }) };
+  }
+  for (const a of abbrCache.list) t = t.replace(a.re, (m, pre, prefix) => `${pre}${prefix}${a.to}`);
+  return t;
+}
+// ---------- תוספות לפי תנאי: למשל כשבהודעה יש גם החזרה של תרומות – להוסיף משפט ----------
+function msgRules() { try { const j = JSON.parse(getSetting('msg_rules') || '[]'); return Array.isArray(j) ? j : []; } catch (_) { return []; } }
+function applyRules(text, evs, kind) {
+  if (kind !== 'returns') return text;
+  const srcs = new Set(evs.map((e) => String(e.case_source || '')));
+  for (const r of msgRules()) {
+    if (!r || r.enabled === false || !String(r.text || '').trim() || !r.source_id) continue;
+    if (!srcs.has(String(r.source_id))) continue;
+    if (r.with_others && ![...srcs].some((x) => x && x !== String(r.source_id))) continue;
+    const add = fill(String(r.text), {}).trim();
+    if (r.where === 'end') { text = `${text.trim()} ${add.replace(/[.\s]*$/, '.')}`; continue; }
+    if (r.where === 'before_thanks') { text = /תודה רבה/.test(text) ? text.replace(/תודה רבה/, `${add.replace(/[.\s]*$/, '.')} תודה רבה`) : `${text.trim()} ${add.replace(/[.\s]*$/, '.')}`; continue; }
+    // ברירת מחדל: ממשיך את משפט הבקשה ("נשמח שתסדיר את התשלום בהקדם, ותמשיך לקחת חלק...")
+    const m = text.match(/נשמח[^.]*\./);
+    if (m) text = text.replace(m[0], `${m[0].replace(/\.$/, '')}, ${add.replace(/^[,\s]+/, '').replace(/[.\s]*$/, '.')}`);
+    else text = /תודה רבה/.test(text) ? text.replace(/תודה רבה/, `${add.replace(/[.\s]*$/, '.')} תודה רבה`) : `${text.trim()} ${add.replace(/[.\s]*$/, '.')}`;
+  }
+  return text;
+}
 function buildMessage(contactId, { caseIds = null, eventIds = null, trigger = 'manual', reminderNo = null, expiry = null, events = null, name = null } = {}) {
   // events/name – לשיחות חימום: הודעת דוגמה שבנויה בדיוק כמו הודעה אמיתית, בלי תיקים אמיתיים
   const ct = name ? { full_name: name } : db.prepare('SELECT * FROM contacts WHERE id = ?').get(contactId);
@@ -190,6 +230,7 @@ function buildMessage(contactId, { caseIds = null, eventIds = null, trigger = 'm
         else text = /תודה רבה/.test(text) ? text.replace(/תודה רבה/, `${c2} תודה רבה`) : `${text} ${c2}`;
       }
     }
+    text = applyRules(text, evs, kind);
     return { text, cfg, vars, sourceIds, src };
   };
   // גוף ההודעה בלי "שלום וברכה [שם]" בהתחלה ובלי "תודה רבה" בסוף – לשימוש בהודעה משולבת
@@ -223,7 +264,8 @@ function buildMessage(contactId, { caseIds = null, eventIds = null, trigger = 'm
   // חלוקה לקטעים שחוזרים על עצמם (ימות שומרים קטע שכבר הוקרא – ובפעם הבאה הוא מתחיל מיד)
   const variables = [ct.full_name, ...used.map((e) => e.charge_item && 'סעיף ' + e.charge_item), ...used.map((e) => cleanReason(e.reason) && 'סיבה: ' + cleanReason(e.reason)), ...used.map((e) => e.charge_item), ...used.map((e) => cleanReason(e.reason)), ...used.map((e) => spokenExpiry(e.expiry)), spokenExpiry(expiry),
     ...[...new Set(used.map((e) => e.case_source))].map((id) => sourceConfig(sourceById(id)).institution)];
-  const segments = cacheSegments(parts, variables);
+  for (let i = 0; i < parts.length; i++) parts[i] = expandAbbr(parts[i]);
+  const segments = cacheSegments(parts, variables.map((v) => (v ? expandAbbr(v) : v)));
   return { parts: segments, text: parts.join(' '), eventIds: used.map((e) => e.id), caseIds: [...new Set(used.map((e) => e.case_id))], sourceIds, count: used.length, total, kinds };
 }
 
@@ -341,4 +383,4 @@ function warmupSamples(name) {
   if (pm) { add('תוקף אמצעי תשלום', [ev(pm, { amount: 0, expiry: '12/26' })]); add('אין אמצעי תשלום', [ev(pm, { amount: 0 })]); }
   return out;
 }
-module.exports = { cacheSegments, warmupSamples, routingTarget, DEFAULTS, SOURCE_DEFAULTS, setting, sourceConfig, buildMessage, buildMenu, mainMenu, queueMessage, queueManual, openEvents, fill, toParts, phoneOf };
+module.exports = { applyRules, expandAbbr, abbrList, ABBR_DEFAULTS, cacheSegments, warmupSamples, routingTarget, DEFAULTS, SOURCE_DEFAULTS, setting, sourceConfig, buildMessage, buildMenu, mainMenu, queueMessage, queueManual, openEvents, fill, toParts, phoneOf };

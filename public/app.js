@@ -266,6 +266,7 @@ async function renderDashboard() {
       <select id="fSource" class="inline-select"><option value="">כל סוגי הקבצים</option>${state.sources.map((x) => `<option value="${x.id}" ${String(x.id) === state.source ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
       <select id="fAssignee" class="inline-select"><option value="">כל המטפלים</option><option value="none" ${state.assignee === 'none' ? 'selected' : ''}>ללא מטפל</option>
         ${state.users.map((u) => `<option value="${u.id}" ${String(u.id) === state.assignee ? 'selected' : ''}>${esc(u.full_name)}</option>`).join('')}</select>
+      <select id="fVoice" class="inline-select"><option value="">הודעה קולית – הכל</option><option value="none" ${state.voice === 'none' ? 'selected' : ''}>📵 עוד לא נשלחה הודעה</option><option value="sent" ${state.voice === 'sent' ? 'selected' : ''}>📞 כבר נשלחה הודעה</option></select>
       <input type="search" class="search" id="q" placeholder="חיפוש: שם, מזהה או טלפון" value="${esc(state.q)}">
     </div>
     <div id="bulk"></div>
@@ -275,12 +276,51 @@ async function renderDashboard() {
   document.getElementById('fAssignee').onchange = (e) => { state.assignee = e.target.value; loadTable(); };
   const am = document.getElementById('addManual'); if (am) am.onclick = () => manualDialog();
   document.getElementById('fSource').onchange = (e) => { state.source = e.target.value; loadTable(); };
+  document.getElementById('fVoice').onchange = (e) => { state.voice = e.target.value; state.selected.clear(); loadTable(); };
   let qt; document.getElementById('q').oninput = (e) => { clearTimeout(qt); qt = setTimeout(() => { state.q = e.target.value; loadTable(); }, 250); };
   loadTable();
 }
 
+// האם נשלחה הודעה קולית על התיק (מוצג מתחת לסטטוס ברשימת התיקים)
+function voiceTag(r) {
+  if (!r.voice_count) return '<div class="vtag vtag-none" title="עוד לא נשלחה הודעה קולית על התיק">📵 לא נשלחה הודעה</div>';
+  const [st, at, ls] = String(r.last_voice || '').split('|');
+  const L = { queued: 'ממתינה לשליחה', sending: 'בשליחה', sent: 'נשלחה', answered: 'ענה', no_answer: 'לא ענה', replied: 'הגיב', failed: 'נכשלה' };
+  const heard = ls === 'full' ? ' · שמע הכל' : '';
+  return `<div class="vtag" title="${r.voice_count} הודעות קוליות · האחרונה ${esc(at ? fdate(at) : '')}">📞 ${esc(L[st] || 'נשלחה')}${heard}${r.voice_count > 1 ? ` (${r.voice_count})` : ''}</div>`;
+}
+// ---------- חלון קופץ כשמישהו משאיר הודעה קולית (בודק כל 30 שניות) ----------
+let popupTimer = null, popupLast = 0;
+function startPopups() {
+  if (popupTimer || !state.me) return;
+  const tick = async () => {
+    if (!state.me) return;
+    try {
+      const r = await api('GET', '/api/popups?after=' + popupLast);
+      if (popupLast && r.cfg.enabled) r.items.forEach((it) => showPopup(it, r.cfg));
+      popupLast = r.last || popupLast;
+    } catch (_) { /* */ }
+  };
+  tick(); popupTimer = setInterval(tick, 30000);
+}
+function popupBeep() {
+  try { const C = new (window.AudioContext || window.webkitAudioContext)(); [0, 0.18].forEach((t) => { const o = C.createOscillator(), g = C.createGain(); o.frequency.value = 880; o.connect(g); g.connect(C.destination);
+    g.gain.setValueAtTime(0.12, C.currentTime + t); g.gain.exponentialRampToValueAtTime(0.001, C.currentTime + t + 0.15); o.start(C.currentTime + t); o.stop(C.currentTime + t + 0.16); }); } catch (_) { /* */ }
+}
+function showPopup(it, cfg) {
+  let box = document.getElementById('popups');
+  if (!box) { box = document.createElement('div'); box.id = 'popups'; document.body.appendChild(box); }
+  const el = document.createElement('div'); el.className = 'popup-card';
+  el.innerHTML = `<button type="button" class="popup-x" title="סגירה">✕</button><div class="popup-title">${esc(it.title)}</div><div class="popup-text">${esc(it.text).replace(/\n/g, '<br>')}</div>
+    <div class="row"><a class="btn sm primary" href="${esc(it.link)}">🎧 לשמיעה</a><button type="button" class="btn sm popup-close">סגירה</button></div>`;
+  const close = () => el.remove();
+  el.querySelector('.popup-x').onclick = close; el.querySelector('.popup-close').onclick = close; el.querySelector('a').addEventListener('click', close);
+  box.appendChild(el);
+  if (cfg.sound) popupBeep();
+  if (cfg.seconds > 0) setTimeout(close, cfg.seconds * 1000);
+}
 async function loadTable() {
-  const params = new URLSearchParams({ view: state.view, q: state.q, assignee: state.assignee, source: state.source });
+  const params = new URLSearchParams({ view: state.view, q: state.q, assignee: state.assignee, source: state.source, voice: state.voice || '' });
   const rows = await api('GET', '/api/cases?' + params);
   const t = todayIso();
   const el = document.getElementById('tbl');
@@ -299,7 +339,7 @@ async function loadTable() {
     <td class="num"><strong>${r.source_kind === 'payment_methods' && !r.total_amount ? '—' : money(r.total_amount)}</strong></td>
     <td><div class="reasons" title="${esc(srcLabel(r))}">${esc(srcLabel(r))}</div></td>
     <td><div class="reasons" title="${esc(r.reasons || r.methods)}">${esc(r.reasons || r.methods || '')}</div></td>
-    <td>${badge(r.status)}</td>
+    <td>${badge(r.status)}${voiceTag(r)}</td>
     <td class="nowrap">${r.assignee ? esc(r.assignee) : '<span class="muted">—</span>'}</td>
     <td class="nowrap small">${r.last_action_at ? fdate(r.last_action_at.slice(0, 10)) : '<span class="muted">—</span>'}</td>
     <td class="nowrap small ${r.next_followup_date && r.next_followup_date <= t && !['resolved', 'unresolvable'].includes(r.status) ? 'overdue' : ''}">${r.next_followup_date ? fdate(r.next_followup_date) : '<span class="muted">—</span>'}</td>
@@ -416,8 +456,8 @@ async function renderCase(id) {
             const cols = [
               ['תאריך', (e) => `<span class="nowrap">${fdate(e.charge_date)}</span>`, true],
               ['סכום', (e) => money(e.amount), true, 'num'],
-              ['סעיף חיוב', (e) => `<strong>${esc(e.charge_item || '—')}</strong>${can('edit_contacts') ? ` <button class="btn sm ic-btn" data-evedit="${e.id}" title="עדכון סעיף ומועד פקיעת תוקף">✎</button>` : ''}`, true, 'col-item'],
-              ['סיבה', (e) => `${esc(e.reason || '')}${e.reason_code ? ` <span class="muted small">(${esc(e.reason_code)})</span>` : ''}`, has((e) => e.reason || e.reason_code)],
+              ['סעיף חיוב', (e) => `<strong>${esc(e.charge_item || '—')}</strong>${can('edit_contacts') ? ` <button class="btn sm ic-btn" data-evedit="${e.id}" title="עדכון סעיף, סיבה ומועד פקיעת תוקף">✎</button>` : ''}`, true, 'col-item'],
+              ['סיבה', (e) => `${esc(e.reason || '')}${e.reason_code ? ` <span class="muted small">(${esc(e.reason_code)})</span>` : ''}${can('edit_contacts') ? ` <button class="btn sm ic-btn" data-evedit="${e.id}" title="עריכת סיבת החזרה">✎</button>` : ''}`, true],
               ['אמצעי תשלום', (e) => `${esc(e.payment_method || '')}${e.method_status ? `<div class="small muted">${esc(e.method_status)}</div>` : ''}`, has((e) => e.payment_method || e.method_status)],
               ['תוקף', (e) => `<span class="nowrap">${esc(e.expiry || '')}</span>`, has((e) => e.expiry)],
               ['אסמכתא', (e) => esc(e.reference || ''), has((e) => e.reference)],
@@ -472,6 +512,7 @@ async function renderCase(id) {
     const ym = (() => { const m = String(e.expiry || '').match(/^(\d{1,2})\s*[\/\-.]\s*(\d{2,4})$/); return m ? `${m[2].length === 2 ? '20' + m[2] : m[2]}-${String(m[1]).padStart(2, '0')}` : ''; })();
     const m = modal(`<h2>עדכון הוראה</h2>
       <div class="field"><label>סעיף חיוב</label><input type="text" name="charge_item" value="${esc(e.charge_item || '')}"></div>
+      <div class="field"><label>סיבת החזרה (מה שנאמר בהודעה הקולית)</label><input type="text" name="reason" value="${esc(e.reason || '')}" placeholder="למשל: אין כיסוי מספיק"></div>
       <div class="field"><label>חודש ושנה של פקיעת התוקף (ריק = אין)</label><input type="month" name="expiry_month" value="${ym}"></div>
       <div class="modal-actions"><button class="btn primary" id="ok">שמירה</button><button class="btn" data-close>ביטול</button></div>`);
     m.querySelector('#ok').onclick = async () => { try { await api('PUT', `/api/events/${e.id}`, formData(m)); m.remove(); toast('עודכן'); reload(); } catch (err) { toast(err.message, true); } };
@@ -878,6 +919,18 @@ async function renderSettings() {
       <div class="grid2">${inp('voice_hour_start', 'משעה', 'number', 'min="0" max="23"')}${inp('voice_hour_end', 'עד שעה', 'number', 'min="1" max="24"')}</div>
       <p class="small muted">שיחות שנשלחות מחוץ לזמנים האלה ממתינות ויוצאות אוטומטית בתחילת החלון הבא.</p>
     </div>
+    <div class="card"><h2>🔔 חלון קופץ על הודעה קולית חדשה</h2>
+      <p class="small muted">כשמישהו משאיר הודעה קולית – קופץ חלון בפינת המסך אצל מי שאחראי עליו (ואצל המנהלים), כל עוד האתר פתוח. אפשר להשתמש ב: <b>[שם] [טלפון] [תמלול]</b>.</p>
+      <div class="grid3">
+        ${sel('popup_enabled', 'חלון קופץ', [['1', 'פעיל'], ['0', 'כבוי']])}
+        ${sel('popup_sound', 'צליל', [['1', 'עם צליל'], ['0', 'בלי צליל']])}
+        ${sel('popup_seconds', 'כמה זמן החלון נשאר', [['0', 'עד שסוגרים'], ['10', '10 שניות'], ['30', '30 שניות'], ['60', 'דקה']])}
+      </div>
+      ${inp('popup_title', 'כותרת החלון', 'text', 'placeholder="📞 הודעה קולית חדשה"')}
+      <div class="field"><label>הטקסט בחלון</label><textarea name="popup_text" rows="3" placeholder="[שם] השאיר הודעה קולית.
+[תמלול]">${esc(s.popup_text || '')}</textarea></div>
+      <button type="button" class="btn sm" id="popupTest">👁️ הצגת דוגמה</button>
+    </div>
     <div class="card"><h2>📥 ייבוא קבצים – כפולים ומחוקים</h2>
       <p class="small muted">לפני כל קליטה המערכת בודקת כל חיוב בקובץ מול מה שכבר במערכת ומול מה שמחקת בעבר. כאן קובעים מה לעשות בכל מקרה, ולפי מה לזהות.</p>
       <div class="grid2">
@@ -1030,6 +1083,9 @@ async function renderSettings() {
   const acc = form.querySelector('[name=accent_color]'); if (acc) acc.onchange = () => applyAccent(acc.value);
   const refreshPrefs = async () => { try { const r = await api('GET', '/api/me'); state.prefs = r.prefs || {}; applyAccent(state.prefs.accent); } catch (_) { /* */ } };
   document.getElementById('sf').onsubmit = async (e) => { e.preventDefault(); try { await save(); await refreshPrefs(); toast('ההגדרות נשמרו'); renderSettings(); } catch (err) { toast(err.message, true); } };
+  { const pt = document.getElementById('popupTest'); if (pt) pt.onclick = () => { const f = (x) => String(x).replace(/\[שם\]/g, 'ישראל ישראלי').replace(/\[טלפון\]/g, '050-1234567').replace(/\[תמלול\]/g, '"שלום, אני אסדר את התשלום מחר."');
+    const g = (n) => (document.querySelector(`[name="${n}"]`) || {}).value;
+    showPopup({ title: f(g('popup_title') || '📞 הודעה קולית חדשה'), text: f(g('popup_text') || '[שם] השאיר הודעה קולית.\n[תמלול]'), link: '#/voice' }, { sound: g('popup_sound') !== '0', seconds: +(g('popup_seconds') || 0) }); }; }
   if (document.getElementById('testMail')) document.getElementById('testMail').onclick = async () => {
     try { await save(); await api('POST', '/api/settings/test-email', { to: document.getElementById('testTo').value }); toast('מייל הבדיקה נשלח – השליחה הופעלה'); renderSettings(); } catch (err) { toast(err.message, true); }
   };
@@ -1091,6 +1147,7 @@ const SET_CATS = [
   ['stt', '🎙️ תמלול', ['תמלול']],
   ['security', '🔑 כניסה ואבטחה', ['דרכי כניסה', 'אבטחה']],
   ['mail', '✉️ ניהול מיילים', null, '#/settings/mail'],
+  ['popup', '🔔 חלון קופץ', ['חלון קופץ']],
   ['import', '📥 ייבוא קבצים', ['ייבוא קבצים']],
   ['backup', '💾 גיבוי וייצוא', ['גיבוי וייצוא']],
 ];
@@ -1381,10 +1438,62 @@ const SRC_TEXTS = [
   { key: 'msg_single', label: 'הודעה משלו – הוראה אחת', ph: ['שם', 'מוסד', 'סכום', 'סעיף', 'סיבה'], multi: true, note: 'ריק = הנוסח הכללי' },
   { key: 'msg_multi', label: 'הודעה משלו – כמה הוראות', ph: ['שם', 'מספר', 'סכום', 'פירוט'], multi: true, note: 'ריק = הנוסח הכללי' },
   { key: 'closing_text', label: 'משפט הבקשה – במקום "נשמח שתסדיר את התשלום בהקדם"', ph: [], note: 'ריק = הנוסח הרגיל' },
+  { key: 'reminder_texts', label: 'נוסחי תזכורות אוטומטיות (שורה לכל תזכורת: שורה 1 = תזכורת ראשונה...)', ph: ['שם', 'מוסד', 'סכום', 'סעיף'], multi: true, note: 'ריק = נוסח התזכורת הכללי' },
   { key: 'office_option', label: 'אפשרות המעבר למשרד בתפריט', ph: ['הקשה', 'מוסד'], note: 'ריק = ברירת המחדל' },
   { key: 'transfer_text', label: 'מה נאמר בזמן ההעברה למשרד', ph: ['מוסד'], note: 'ריק = ברירת המחדל' },
   { key: 'main_option', label: 'האפשרות בתפריט הראשי (למתקשר לא מוכר)', ph: ['הקשה', 'מוסד'], note: 'ריק = ברירת המחדל' },
 ];
+// ראשי תיבות · תוספות לפי תנאי · נוסחים מיוחדים של מוסדות – בראש ניהול ההודעות הקוליות
+function extrasHtml(d) {
+  const lbl = Object.fromEntries(SRC_TEXTS.map((t) => [t.key, t.label]));
+  const custom = d.sources.filter((x) => x.active).map((x) => ({ x, keys: SRC_TEXTS.map((t) => t.key).filter((k) => String(x.texts[k] || '').trim()) }));
+  const srcOpts = (sel) => d.sources.filter((x) => x.active && x.kind === 'returns').map((x) => `<option value="${x.id}" ${String(sel) === String(x.id) ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+  return `<div class="card"><h2>🏛️ נוסחים מיוחדים של מוסדות</h2>
+      <p class="small muted">למוסד יכול להיות נוסח משלו שגובר על הנוסח הכללי (למשל משפט בקשה אחר לתרומות). הכל נערך כאן – לוחצים "עריכה" ליד המוסד.</p>
+      ${custom.map(({ x, keys }) => `<div class="vm-src"><div><b>${esc(x.name)}</b>${keys.length ? keys.map((k) => `<div class="small"><span class="muted">${esc(lbl[k])}:</span> ${esc(String(x.texts[k]).slice(0, 140))}</div>`).join('') : '<div class="small muted">משתמש בנוסח הכללי</div>'}</div>
+        <button type="button" class="btn sm" data-vmsrc="${x.id}">✏️ עריכה</button></div>`).join('')}
+    </div>
+    <div class="card"><h2>➕ תוספות לפי תנאי</h2>
+      <p class="small muted">משפט שנוסף להודעה <b>רק</b> כשמתקיים תנאי. למשל: כשבהודעה יש גם החזרה של תרומות – להוסיף אחרי "נשמח שתסדיר את התשלום בהקדם" את "ותמשיך לקחת חלק בהחזקת המוסדות".</p>
+      <div id="vmRules">${(d.rules || []).map((r, i) => ruleRow(r, i, srcOpts)).join('')}</div>
+      <div class="row"><button type="button" class="btn sm" id="vmAddRule">➕ הוספת תוספת</button><button type="button" class="btn sm primary" id="vmSaveRules">💾 שמירת התוספות</button></div>
+    </div>
+    <div class="card"><h2>🔤 ראשי תיבות</h2>
+      <p class="small muted">מה שכתוב בקובץ או בנוסח (משמאל) – יוקרא בטלפון במלואו (מימין). עובד גם עם אות לפני: "לת"ת" יוקרא "לתלמוד תורה".</p>
+      <table class="vm-abbr"><thead><tr><th>כתוב</th><th>יוקרא</th><th></th></tr></thead><tbody id="vmAbbr">${(d.abbr || []).map((a) => abbrRow(a)).join('')}</tbody></table>
+      <div class="row"><button type="button" class="btn sm" id="vmAddAbbr">➕ הוספה</button><button type="button" class="btn sm primary" id="vmSaveAbbr">💾 שמירת ראשי התיבות</button></div>
+    </div>`;
+}
+const abbrRow = (a) => `<tr><td><input type="text" data-ab="0" value="${esc(a[0] || '')}" placeholder='שכ"ל'></td><td><input type="text" data-ab="1" value="${esc(a[1] || '')}" placeholder="שכר לימוד"></td><td><button type="button" class="btn sm danger" data-abdel>✕</button></td></tr>`;
+const ruleRow = (r, i, srcOpts) => `<div class="vm-rule card" style="padding:10px;margin-bottom:8px">
+    <div class="grid3">
+      <div class="field"><label>כשבהודעה יש החזרה של</label><select data-rf="source_id">${srcOpts(r.source_id)}</select></div>
+      <div class="field"><label>מתי</label><select data-rf="with_others"><option value="1" ${r.with_others ? 'selected' : ''}>רק כשיש גם החזרה ממוסד אחר</option><option value="0" ${r.with_others ? '' : 'selected'}>תמיד כשיש החזרה כזו</option></select></div>
+      <div class="field"><label>איפה להוסיף</label><select data-rf="where"><option value="after_request" ${r.where === 'after_request' || !r.where ? 'selected' : ''}>בהמשך משפט הבקשה ("נשמח שתסדיר...")</option><option value="before_thanks" ${r.where === 'before_thanks' ? 'selected' : ''}>משפט נפרד לפני "תודה רבה"</option><option value="end" ${r.where === 'end' ? 'selected' : ''}>בסוף ההודעה</option></select></div>
+    </div>
+    <div class="row"><input type="text" data-rf="text" value="${esc(r.text || '')}" placeholder="ותמשיך לקחת חלק בהחזקת המוסדות" style="flex:1">
+      <label class="check"><input type="checkbox" data-rf="enabled" ${r.enabled === false ? '' : 'checked'}> פעיל</label>
+      <button type="button" class="btn sm danger" data-ruledel>מחיקה</button></div></div>`;
+function bindExtras(d) {
+  document.querySelectorAll('[data-vmsrc]').forEach((b) => (b.onclick = () => { state.vmScope = b.dataset.vmsrc; renderVoiceManager(); window.scrollTo(0, 0); }));
+  const srcOpts = (sel) => d.sources.filter((x) => x.active && x.kind === 'returns').map((x) => `<option value="${x.id}" ${String(sel) === String(x.id) ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+  const rulesBox = document.getElementById('vmRules'); if (!rulesBox) return;
+  const bindDel = () => { rulesBox.querySelectorAll('[data-ruledel]').forEach((b) => (b.onclick = () => b.closest('.vm-rule').remove()));
+    document.querySelectorAll('[data-abdel]').forEach((b) => (b.onclick = () => b.closest('tr').remove())); };
+  bindDel();
+  const don = d.sources.find((x) => /תרומ/.test(x.name));
+  document.getElementById('vmAddRule').onclick = () => { rulesBox.insertAdjacentHTML('beforeend', ruleRow({ source_id: don ? don.id : '', with_others: true, where: 'after_request', text: 'ותמשיך לקחת חלק בהחזקת המוסדות' }, 0, srcOpts)); bindDel(); };
+  document.getElementById('vmAddAbbr').onclick = () => { document.getElementById('vmAbbr').insertAdjacentHTML('beforeend', abbrRow(['', ''])); bindDel(); };
+  document.getElementById('vmSaveRules').onclick = async () => {
+    const rules = [...rulesBox.querySelectorAll('.vm-rule')].map((el) => { const g = (k) => el.querySelector(`[data-rf="${k}"]`);
+      return { source_id: g('source_id').value, with_others: g('with_others').value === '1', where: g('where').value, text: g('text').value, enabled: g('enabled').checked }; });
+    try { await api('PUT', '/api/voice-texts/extras', { rules }); toast('התוספות נשמרו'); } catch (e) { toast(e.message, true); }
+  };
+  document.getElementById('vmSaveAbbr').onclick = async () => {
+    const abbr = [...document.querySelectorAll('#vmAbbr tr')].map((tr) => [tr.querySelector('[data-ab="0"]').value, tr.querySelector('[data-ab="1"]').value]).filter((a) => a[0].trim() && a[1].trim());
+    try { await api('PUT', '/api/voice-texts/extras', { abbr }); toast('ראשי התיבות נשמרו'); } catch (e) { toast(e.message, true); }
+  };
+}
 async function renderVoiceManager() {
   const d = await api('GET', '/api/voice-texts');
   const scope = state.vmScope || '';
@@ -1401,7 +1510,7 @@ async function renderVoiceManager() {
     ? `<div class="card"><h2>${esc(src.name)} – נוסחים מיוחדים למוסד</h2>
         <p class="small muted">כל שדה ריק = המוסד משתמש בנוסח הכללי. מה שכותבים כאן גובר על הנוסח הכללי – רק בשיחות של המוסד הזה.</p>
         ${SRC_TEXTS.map((it) => field(it, src.texts[it.key] || '', null)).join('')}</div>`
-    : VOICE_GROUPS.map((g) => `<div class="card"><h2>${g.title}</h2><p class="small muted">${g.desc}</p>${g.items.map((it) => field(it, d.values[it.key] || '', d.defaults[it.key])).join('')}</div>`).join('');
+    : extrasHtml(d) + VOICE_GROUPS.map((g) => `<div class="card"><h2>${g.title}</h2><p class="small muted">${g.desc}</p>${g.items.map((it) => field(it, d.values[it.key] || '', d.defaults[it.key])).join('')}</div>`).join('');
   $app.innerHTML = shell('settings', settingsFrame('voicemgr', `
     <div class="card vm-top">
       <div class="row" style="justify-content:space-between;align-items:flex-end">
@@ -1422,6 +1531,7 @@ async function renderVoiceManager() {
     <div class="row" style="margin:16px 0"><button type="button" class="btn primary" id="vmSave2">💾 שמירת הנוסחים</button></div>`));
   bindShell(); bindSetNav();
   document.getElementById('vmScope').onchange = (e) => { state.vmScope = e.target.value; renderVoiceManager(); };
+  bindExtras(d);
   // תצוגה "כך זה יישמע" – מתעדכנת תוך כדי הקלדה
   const timers = {};
   const preview = (box) => {
@@ -1529,6 +1639,7 @@ async function boot() {
   state.me = r.user;
   state.tabIcons = r.tabIcons || {};
   state.hebToday = r.hebToday || ''; state.sendBlock = r.sendBlock || null; state.prefs = r.prefs || {};
+  startPopups();
   applyAccent(state.prefs.accent);
   setFavicon(r.hasFavicon);
   if (!r.user) return renderLogin(r.needsSetup);
@@ -1657,23 +1768,13 @@ function sourceDialog(x) {
       <div class="field"><label>הקשה למעבר למשרד</label><input type="text" data-c="office_digit" value="${v('office_digit', '2')}" maxlength="1"></div>
       <div class="field"><label>הקשה בתפריט הראשי (למתקשר לא מזוהה)</label><input type="text" data-c="main_digit" value="${v('main_digit')}" maxlength="1" placeholder="ריק = לא מופיע"></div>
     </div>
-    <div class="grid2">
-      <div class="field"><label>נוסח אפשרות המעבר למשרד</label><input type="text" data-c="office_option" value="${v('office_option', 'למשרדי [מוסד] הקישו [הקשה].')}"></div>
-      <div class="field"><label>מה נאמר בזמן הניתוב</label><input type="text" data-c="transfer_text" value="${v('transfer_text', 'מעביר אותך למשרדי [מוסד].')}"></div>
-      <div class="field"><label>נוסח בתפריט הראשי</label><input type="text" data-c="main_option" value="${v('main_option', 'לענייני [מוסד] הקישו [הקשה].')}"></div>
-      <div class="field"><label>פתיח לפני ההודעה (לא חובה)</label><input type="text" data-c="greeting" value="${v('greeting')}" placeholder="שלום וברכה, כאן משרדי הישיבה."></div>
-    </div>
     <h3 style="margin-top:8px">ניתוב לפי שעות</h3>
     <p class="small muted">בימים ובשעות שמוגדרים כאן, מי שמקיש למעבר למשרד יועבר ישירות לאדם שנבחר. מחוץ לשעות – לטלפון המשרד. הכלל הראשון שמתאים הוא שקובע.</p>
     <div id="rules"></div>
     <button type="button" class="btn sm" id="addRule">הוספת כלל ניתוב</button>
     <div style="height:10px"></div>
     <label class="check"><input type="checkbox" data-c="allow_record" ${chk('allow_record', true)}> אפשרות להשאיר הודעה קולית (ההודעה נשמרת ומשויכת למוסד ולאחראי)</label>
-    <h3 style="margin-top:12px">נוסחי ההודעה של המוסד (ריק = הנוסח הכללי מההגדרות)</h3>
-    <p class="small muted">משתנים: [שם] [סכום] [סעיף] [מספר] [מוסד]</p>
-    <div class="field"><label>הוראה אחת</label><textarea data-c="msg_single" rows="2">${v('msg_single')}</textarea></div>
-    <div class="field"><label>כמה הוראות לאותו אדם</label><textarea data-c="msg_multi" rows="2">${v('msg_multi')}</textarea></div>
-    <div class="field"><label>משפט הבקשה בסוף ההודעה – במקום "נשמח שתסדיר את התשלום בהקדם" (ריק = הנוסח הרגיל)</label><input type="text" data-c="closing_text" value="${esc(c.closing_text != null ? c.closing_text : (/תרומ/.test(x ? x.name : '') ? 'נשמח מאוד שתמשיך לקחת חלק בהחזקת המוסדות על ידי עדכון אמצעי תשלום.' : ''))}" placeholder="למשל: נשמח מאוד שתמשיך לקחת חלק בהחזקת המוסדות על ידי עדכון אמצעי תשלום."></div>
+    <div class="notice info" style="margin-top:12px">✏️ <b>כל הנוסחים של המוסד</b> (ההודעה, משפט הבקשה, הפתיח, התפריט ונוסחי התזכורות) נערכים במקום אחד: <a href="#/settings/voice" data-vmgo>הגדרות ← 🗣️ ניהול הודעות קוליות</a>.</div>
     <h3>תזכורות אוטומטיות כשאין התקדמות</h3>
     <label class="check"><input type="checkbox" data-c="reminders_enabled" ${chk('reminders_enabled', false)}> מופעל</label>
     <div class="grid3">
@@ -1681,9 +1782,9 @@ function sourceDialog(x) {
       <div class="field"><label>כמה תזכורות לכל היותר</label><input type="number" data-c="reminder_max" min="1" max="10" value="${v('reminder_max', 2)}"></div>
       <div class="field"><label>לספור את הימים מ-</label><select data-c="reminder_base"><option value="manual">ההודעה האחרונה שנשלחה</option><option value="action" ${c.reminder_base === 'action' ? 'selected' : ''}>הטיפול האחרון בתיק</option></select></div>
     </div>
-    <div class="field"><label>נוסח לכל תזכורת (שורה לכל תזכורת: שורה 1 = תזכורת ראשונה...). ריק = נוסח כללי</label><textarea data-c="reminder_texts" rows="3">${esc((c.reminder_texts || []).join('\n'))}</textarea></div>
     <p class="small muted">תזכורת לא תישלח אם עובד תיעד שיחה או פעולה, נקבע מעקב עתידי, האדם הגיב בטלפון, או שההוראה הוסדרה.</p>
     <div class="modal-actions"><button class="btn primary" id="ok">שמירה</button><button class="btn" data-close>ביטול</button></div>`, 'wide');
+  m.querySelectorAll('[data-vmgo]').forEach((a) => (a.onclick = () => { state.vmScope = x && x.id ? String(x.id) : ''; m.remove(); }));
   // עורך כללי הניתוב
   const dayN = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
   const rules = (Array.isArray(c.routing_rules) ? c.routing_rules : []).map((r) => ({ ...r }));
@@ -1715,32 +1816,55 @@ function sourceDialog(x) {
     try { await api(x ? 'PUT' : 'POST', x ? `/api/sources/${x.id}` : '/api/sources', d); m.remove(); toast('נשמר'); renderSources(); } catch (e) { ev.target.disabled = false; toast(e.message, true); }
   };
 }
+// סידור החלקים במסך ההודעות הקוליות (מה למעלה, מה למטה, מה מוסתר) – נקבע ע"י המנהל
+const VOICE_SECS = [['replies', 'תגובות שלא טופלו'], ['allmsgs', 'כל ההודעות שהשאירו'], ['unknown', 'הודעות ממספרים שאין להם תיק'], ['calls', 'כל ההודעות שנשלחו (עם סינון)']];
+const voiceLayout = (saved) => { const list = Array.isArray(saved) ? saved.filter((x) => VOICE_SECS.some(([k]) => k === x.k)) : [];
+  for (const [k] of VOICE_SECS) if (!list.some((x) => x.k === k)) list.push({ k, show: true }); return list; };
+function applyVoiceLayout(saved) {
+  const lay = voiceLayout(saved); const secs = {}; document.querySelectorAll('[data-sec]').forEach((el) => (secs[el.dataset.sec] = el));
+  const first = Object.values(secs)[0]; if (!first) return;
+  const anchor = document.createElement('div'); first.parentNode.insertBefore(anchor, first);
+  for (const x of lay) { const el = secs[x.k]; if (!el) continue; el.hidden = x.show === false; anchor.parentNode.insertBefore(el, anchor); }
+  anchor.remove();
+}
+function voiceLayoutDialog(saved, onSave) {
+  const lay = voiceLayout(saved); const L = Object.fromEntries(VOICE_SECS);
+  const m = modal(`<h2>⚙️ סידור מסך ההודעות הקוליות</h2><p class="small muted">החלק הראשון ברשימה יופיע הכי למעלה. אפשר להסתיר חלק שלא צריך. הסידור חל על כל המשתמשים.</p>
+    <div id="lay"></div><div class="modal-actions"><button class="btn primary" id="ok">שמירה</button><button class="btn" data-close>ביטול</button></div>`);
+  const draw = () => { m.querySelector('#lay').innerHTML = lay.map((x, i) => `<div class="lay-row"><label class="check"><input type="checkbox" data-show="${i}" ${x.show === false ? '' : 'checked'}> ${esc(L[x.k])}</label>
+      <span><button type="button" class="btn sm" data-up="${i}" ${i ? '' : 'disabled'}>▲</button> <button type="button" class="btn sm" data-down="${i}" ${i < lay.length - 1 ? '' : 'disabled'}>▼</button></span></div>`).join('');
+    m.querySelectorAll('[data-show]').forEach((c) => (c.onchange = () => (lay[+c.dataset.show].show = c.checked)));
+    m.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => { const i = +b.dataset.up; [lay[i - 1], lay[i]] = [lay[i], lay[i - 1]]; draw(); }));
+    m.querySelectorAll('[data-down]').forEach((b) => (b.onclick = () => { const i = +b.dataset.down; [lay[i + 1], lay[i]] = [lay[i], lay[i + 1]]; draw(); })); };
+  draw();
+  m.querySelector('#ok').onclick = async () => { try { await api('PUT', '/api/settings', { voice_layout: JSON.stringify(lay) }); m.remove(); toast('הסידור נשמר'); onSave(); } catch (e) { toast(e.message, true); } };
+}
 async function renderVoice() {
   const [d, unk] = await Promise.all([api('GET', '/api/voice'), api('GET', '/api/voice/unknown').catch(() => []), loadSources()]);
   const unkOpen = (unk || []).filter((m) => !m.handled);
   const connected = d.status.state !== 'not_configured';
   const replies = d.calls.filter((v) => (v.status === 'replied' || v.recording_url) && !v.handled);
   $app.innerHTML = shell('voice', `
-    <div class="page-head"><div><h1>הודעות קוליות</h1><p class="sub">מי קיבל הודעה, מה הקיש, ומי השאיר תגובה</p></div>
+    <div class="page-head"><div><h1>הודעות קוליות</h1><p class="sub">מי קיבל הודעה, מה הקיש, ומי השאיר תגובה ${isAdmin() ? '<button type="button" class="btn sm" id="vLayout">⚙️ סידור המסך</button>' : ''}</p></div>
       ${can('send_voice') ? `<div class="row"><select id="vSrc" class="inline-select">${state.sources.filter((x) => x.active).map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="btn primary" id="vBulk">שליחה לכל התיקים החדשים בסוג</button></div>` : ''}</div>
     ${connected ? `<div class="notice info">${esc(d.status.label)}</div>` : `<div class="notice warn"><strong>שירות החיוג עדיין לא מחובר.</strong> בקשות שליחה נשמרות בתור, אבל לא מתבצעת שום שיחה עד לחיבור ספק (למשל ימות המשיח).</div>`}
-    ${unkOpen.length ? `<div class="card"><h2>הודעות ממספרים שאין להם תיק (${unkOpen.length})</h2><div class="table-wrap"><table><thead><tr><th>מתי</th><th>טלפון</th><th>מוסד</th><th>תמלול</th><th>הקלטה</th><th></th></tr></thead><tbody>
+    ${unkOpen.length ? `<div class="card" data-sec="unknown"><h2>הודעות ממספרים שאין להם תיק (${unkOpen.length})</h2><div class="table-wrap"><table><thead><tr><th>מתי</th><th>טלפון</th><th>מוסד</th><th>תמלול</th><th>הקלטה</th><th></th></tr></thead><tbody>
       ${unkOpen.map((m) => `<tr><td class="small nowrap">${fdate(m.created_at)}</td><td><span class="ltr">${esc(m.phone)}</span></td><td class="small">${esc(m.source_name || '—')}</td>
         <td class="small" style="max-width:320px">${transcriptCell(m, 'unknown')}</td>
         <td>${can('listen_recordings') && (m.recording_url || m.local_file) ? `<audio controls preload="none" src="/api/voice/unknown/${m.id}/recording" style="height:32px;max-width:200px"></audio>` : ''}</td><td><button class="btn sm" data-uh="${m.id}">טופל</button></td></tr>`).join('')}</tbody></table></div></div>` : ''}
-    ${replies.length ? `<div class="card"><h2>תגובות שלא טופלו (${replies.length})</h2>${voiceTable(replies)}</div>` : ''}
+    ${replies.length ? `<div class="card" data-sec="replies"><h2>תגובות שלא טופלו (${replies.length})</h2>${voiceTable(replies)}</div>` : ''}
     ${(() => {
       // כל ההודעות שאנשים השאירו – גם אלה שכבר טופלו, גם ממספרים לא מוכרים
       const all = [
         ...d.calls.filter((v) => v.recording_url || v.local_file || v.transcript).map((v) => ({ when: v.updated_at || v.created_at, who: v.contact_id ? `<a href="#/person/${v.contact_id}">${esc(v.full_name || '')}</a>` : esc(v.full_name || ''), phone: v.phone, src: v.source_name, tr: transcriptCell(v, 'call'), audio: `/api/voice/${v.id}/recording`, handled: v.handled })),
         ...(unk || []).map((m) => ({ when: m.created_at, who: '<span class="muted">מספר לא מוכר</span>', phone: m.phone, src: m.source_name, tr: transcriptCell(m, 'unknown'), audio: (m.recording_url || m.local_file) ? `/api/voice/unknown/${m.id}/recording` : '', handled: m.handled })),
       ].sort((a, b) => String(b.when).localeCompare(String(a.when)));
-      return `<div class="card"><h2>כל ההודעות שהשאירו (${all.length})</h2>${all.length ? `<div class="table-wrap"><table><thead><tr><th>מתי</th><th>מי</th><th>טלפון</th><th>מוסד</th><th>תמלול</th><th>הקלטה</th><th>מצב</th></tr></thead><tbody>
+      return `<div class="card" data-sec="allmsgs"><h2>כל ההודעות שהשאירו (${all.length})</h2>${all.length ? `<div class="table-wrap"><table><thead><tr><th>מתי</th><th>מי</th><th>טלפון</th><th>מוסד</th><th>תמלול</th><th>הקלטה</th><th>מצב</th></tr></thead><tbody>
         ${all.map((r) => `<tr><td class="small nowrap">${fdate(r.when)}</td><td>${r.who}</td><td><span class="ltr">${esc(r.phone || '')}</span></td><td class="small">${esc(r.src || '—')}</td>
           <td class="small" style="max-width:340px">${r.tr}</td><td>${can('listen_recordings') && r.audio ? `<audio controls preload="none" src="${r.audio}" style="height:32px;max-width:200px"></audio>` : ''}</td>
           <td>${r.handled ? '<span class="badge st-resolved">טופל</span>' : '<span class="badge pill-mid">ממתין</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">עדיין לא השאירו הודעות</div>'}</div>`;
     })()}
-    <div class="card"><h2>כל ההודעות (${d.calls.length})</h2>
+    <div class="card" data-sec="calls"><h2>כל ההודעות (${d.calls.length})</h2>
       ${(() => { const c = (k) => d.calls.filter((v) => v.status === k).length; return `<div class="row small" style="margin-bottom:10px">
         ${[
           ['pill-ok', `ענו: ${c('answered') + c('replied')}`, { vst: 'answered_any' }], ['pill-ok', `שמעו הכל: ${d.calls.filter((v) => v.listen_status === 'full').length}`, { vls: 'full' }],
@@ -1761,6 +1885,8 @@ async function renderVoice() {
       </div>
       <div id="vlist"></div></div>`);
   bindShell();
+  applyVoiceLayout(d.layout);
+  { const vl = document.getElementById('vLayout'); if (vl) vl.onclick = () => voiceLayoutDialog(d.layout, renderVoice); }
   const drawList = () => {
     const q = (state.vq || '').trim().toLowerCase().replace(/[-\s]/g, '');
     const list = d.calls.filter((v) => {

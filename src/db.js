@@ -298,6 +298,7 @@ addColumn('unknown_messages', 'transcript', 'TEXT');
 addColumn('unknown_messages', 'transcript_status', "TEXT NOT NULL DEFAULT 'none'");
 addColumn('unknown_messages', 'local_file', 'TEXT');
 addColumn('users', 'permissions_json', 'TEXT');
+addColumn('notifications', 'ref', 'TEXT'); // למשל voice_calls:12 – לחלון הקופץ
 addColumn('email_outbox', 'contact_id', 'INTEGER'); // מייל לאיש קשר (לא לעובד)
 addColumn('email_outbox', 'kind', 'TEXT');
 addColumn('email_outbox', 'attach_path', 'TEXT');

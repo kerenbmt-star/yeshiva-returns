@@ -170,7 +170,7 @@ async function downloadFile(path) {
 
 const normPhone = (p) => String(p || '').replace(/\D/g, '').replace(/^972/, '0');
 // טקסט להקראה: מסירים תווים שמשבשים את פקודות ימות
-const tts = (s) => 't-' + String(s || '').replace(/["'״׳]/g, '').replace(/[=&.,\-:]/g, ' ').replace(/\s+/g, ' ').trim();
+const tts = (s) => 't-' + require('./messaging').expandAbbr(String(s || '')).replace(/["'״׳]/g, '').replace(/[=&.,\-:]/g, ' ').replace(/\s+/g, ' ').trim();
 // כל קטע נשלח בנפרד – קטעים קבועים נשמרים אצל ימות ומתחילים מיד בפעם הבאה
 const ttsList = (...parts) => parts.filter(Boolean).map((p) => (p === '⏸' ? 'f-sil_m' : tts(p))).join('.');
 const M = () => require('./messaging');
@@ -348,7 +348,7 @@ setInterval(() => { try { sweepPendingTranscripts(); } catch (e) { console.error
 setTimeout(() => { try { sweepPendingTranscripts(); } catch (_) { /* */ } }, 20e3).unref();
 const savedReply = () => `id_list_message=${ttsList(...M().toParts(M().setting('ivr_record_saved')))}&go_to_folder=hangup`;
 const menuPrompt = (opts) => opts.map((o) => o.text);
-const notifyUsers = (userIds, caseId, msg) => { for (const u of [...new Set(userIds.filter(Boolean))]) db.prepare('INSERT INTO notifications (user_id, case_id, kind, message) VALUES (?,?,?,?)').run(u, caseId, 'voice', msg); };
+const notifyUsers = (userIds, caseId, msg, kind = 'voice', ref = null) => { for (const u of [...new Set(userIds.filter(Boolean))]) db.prepare('INSERT INTO notifications (user_id, case_id, kind, message, ref) VALUES (?,?,?,?,?)').run(u, caseId, kind, msg, ref); };
 const admins = () => db.prepare("SELECT id FROM users WHERE role='admin' AND active=1").all().map((u) => u.id);
 const sourceWorkers = (sid) => {
   if (!sid) return [];
@@ -461,7 +461,7 @@ function handleIvr(q) {
         .run(phone, q.rec ? `ivr2:/${ivrPath()}/rec/${callId}.wav` : null, srcId, text || null, sttOn() ? (text ? 'done' : 'failed') : (sttMode() === 'file' ? 'pending' : 'none')).lastInsertRowid;
       if (sttOn()) setTimeout(() => fetchApiVoiceFile(phone, 'unknown_messages', id), 4000);
       else if (sttMode() === 'file' && q.rec) setTimeout(() => transcribeRecording('unknown_messages', id, `ivr2:/${ivrPath()}/rec/${callId}.wav`), 4000);
-      notifyUsers([...admins(), ...sourceWorkers(srcId)], null, `הודעה קולית ממספר שאין לו תיק: ${phone}${text ? ' – "' + text.slice(0, 60) + '"' : ''}`);
+      notifyUsers([...admins(), ...sourceWorkers(srcId)], null, `הודעה קולית ממספר שאין לו תיק: ${phone}${text ? ' – "' + text.slice(0, 60) + '"' : ''}`, 'voicemail', `unknown_messages:${id}`);
       emailVoicemail('unknown_messages', id, sourceWorkers(srcId));
     };
     if (q.rec || q.msg != null) { saveUnknown(q.msg); return savedReply(); }
@@ -513,7 +513,7 @@ function handleIvr(q) {
     if (sttOn()) setTimeout(() => fetchApiVoiceFile(phone, 'voice_calls', v.id), 4000);
     else if (sttMode() === 'file' && q.rec) setTimeout(() => transcribeRecording('voice_calls', v.id, `ivr2:/${ivrPath()}/rec/${callId}.wav`), 4000);
     log(`השאיר הודעה קולית${text ? `: "${text.slice(0, 200)}"` : ' (ההקלטה במסך "הודעות קוליות")'}`);
-    notify(`${v.full_name || ''} השאיר הודעה קולית`);
+    for (const c of cases) notifyUsers([c.assigned_user_id, ...sourceWorkers(c.source_id)], c.id, `${v.full_name || ''} השאיר הודעה קולית`, 'voicemail', `voice_calls:${v.id}`);
     emailVoicemail('voice_calls', v.id, cases.flatMap((c) => [c.assigned_user_id, ...sourceWorkers(c.source_id)]));
     return savedReply();
   }
