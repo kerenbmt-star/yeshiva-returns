@@ -298,3 +298,9 @@ input[type=color] { width: 60px; height: 34px; padding: 2px; }
 .vtag-left { color: #b45309; font-weight: 600; }
 .vsearch { display: flex; gap: 10px; align-items: center; margin: 0 0 12px; }
 .vsearch .search { flex: 1; max-width: 640px; font-size: 15px; padding: 10px 14px; }
+.vfilters { padding: 14px 16px; }
+.vfilters .vsearch { margin-bottom: 10px; }
+.vf-row { gap: 8px; flex-wrap: wrap; align-items: center; }
+.vf-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.vchip { cursor: pointer; border: 1px solid transparent; }
+.vchip.on { outline: 2px solid var(--primary, #1d4ed8); outline-offset: 1px; font-weight: 700; }
