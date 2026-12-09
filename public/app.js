@@ -947,6 +947,32 @@ async function renderSettings() {
         ${inp('office_phone', 'טלפון משרד כללי (אם למוסד אין טלפון משלו)')}
       </div>
     </div>
+    <div class="card"><h2>📅 ימי עבודה</h2>
+      <p class="small muted">באילו ימים עובדים. לפי זה: תזכורות ומיילים לעובדים נשלחים רק בימים האלה, ומועד מעקב אוטומטי (למשל "לא ענה – לנסות שוב מחר") נקבע ליום העבודה הבא.</p>
+      <input type="hidden" name="work_days" value="${esc(s.work_days || '0,1,2,3,4')}">
+      <div class="row">${['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'].map((n, i) => `<label class="check"><input type="checkbox" data-wd="${i}" ${String(s.work_days || '0,1,2,3,4').split(',').includes(String(i)) ? 'checked' : ''}> ${n}</label>`).join('')}</div>
+      ${inp('friday_stop_hour', 'ביום שישי – לא לשלוח תזכורות לעובדים אחרי השעה', 'number', 'min="0" max="24" placeholder="12"')}
+    </div>
+    <div class="card"><h2>🗂️ טיפול בתיקים – מועדי מעקב אוטומטיים</h2>
+      <p class="small muted">כשמתעדים שיחה ("תיעוד שיחה"), המערכת קובעת לבד את מועד המעקב הבא לפי ההגדרות כאן. הכל בימי עבודה.</p>
+      <div class="grid3">
+        ${inp('outcome_no_answer_days', '"לא ענה" – לנסות שוב אחרי (ימים)', 'number', 'min="0" max="30" placeholder="1"')}
+        ${inp('outcome_no_answer_tries', 'אחרי כמה ניסיונות להציע הודעה קולית', 'number', 'min="1" max="20" placeholder="3"')}
+        ${inp('outcome_promised_check_days', '"התחייב לשלם" – לבדוק כמה ימים אחרי התאריך', 'number', 'min="0" max="30" placeholder="1"')}
+        ${inp('outcome_waiting_after_days', 'התחייבות רחוקה יותר מ-X ימים – התיק עובר ל"ממתין"', 'number', 'min="1" max="120" placeholder="20"')}
+        ${inp('outcome_method_check_days', '"עדכן אמצעי תשלום" – לבדוק אחרי (ימים)', 'number', 'min="1" max="120" placeholder="30"')}
+        ${inp('outcome_cancel_days', '"מבקש לבטל" – מעקב אחרי (ימים)', 'number', 'min="0" max="30" placeholder="1"')}
+      </div>
+    </div>
+    <div class="card"><h2>⏱️ זמני שיחה</h2>
+      <p class="small muted">איך השיחה היוצאת מתנהגת. ריק = ברירת המחדל (בסוגריים).</p>
+      <div class="grid2">
+        ${inp('call_ring_seconds', 'כמה שניות לצלצל לפני שמוותרים (30)', 'number', 'min="10" max="90" placeholder="30"')}
+        ${inp('record_max_seconds', 'אורך מקסימלי להודעה שמשאירים – בשניות (180)', 'number', 'min="20" max="600" placeholder="180"')}
+        ${inp('unanswered_after_minutes', 'שיחה בלי מענה מסומנת "לא ענה" אחרי (דקות) (15)', 'number', 'min="3" max="120" placeholder="15"')}
+        ${inp('same_number_gap_minutes', 'זמן מינימלי בין שתי שיחות לאותו מספר (דקות) (6)', 'number', 'min="1" max="120" placeholder="6"')}
+      </div>
+    </div>
     <div class="card"><h2>זמני שליחת השיחות</h2>
       <div class="field"><label>ימים</label><div class="row">${dayNames.map((n, i) => `<label class="check"><input type="checkbox" data-day="${i}" ${days.includes(String(i)) ? 'checked' : ''}> ${n}</label>`).join('')}</div></div>
       <input type="hidden" name="voice_days" id="voiceDays" value="${esc(s.voice_days)}">
@@ -959,6 +985,7 @@ async function renderSettings() {
         ${sel('popup_enabled', 'חלון קופץ', [['1', 'פעיל'], ['0', 'כבוי']])}
         ${sel('popup_sound', 'צליל', [['1', 'עם צליל'], ['0', 'בלי צליל']])}
         ${sel('popup_seconds', 'כמה זמן החלון נשאר', [['0', 'עד שסוגרים'], ['10', '10 שניות'], ['30', '30 שניות'], ['60', 'דקה']])}
+        ${sel('popup_who', 'מי מקבל את החלון / ההתראה', [['both', 'המנהלים + העובדים האחראים'], ['admins', 'רק המנהלים'], ['handlers', 'רק העובדים האחראים']])}
       </div>
       ${inp('popup_title', 'כותרת החלון', 'text', 'placeholder="🎙️ [שם] השאיר הודעה"')}
       <div class="field"><label>הטקסט בחלון</label><textarea name="popup_text" rows="3" placeholder="📞 [טלפון]
@@ -1050,7 +1077,7 @@ async function renderSettings() {
       ${inp('urgent_hours', 'מייל דחוף אחרי X שעות ממועד שיחה', 'number', 'min="1" max="12"')}
       ${inp('new_contact_days', 'תיק חדש בלי קשר – אחרי X ימים', 'number', 'min="1" max="30"')}
       ${inp('escalate_days', 'הסלמה למנהל – איחור של X ימים', 'number', 'min="1" max="60"')}
-    </div><p class="small muted">לא נשלחות התראות בשבת ובשישי אחרי 12:00.</p></div>
+    </div><p class="small muted">לא נשלחות התראות בשבת, ובשישי אחרי השעה שנקבעה ב"ימי עבודה" (קטגוריה 🕯️ זמנים).</p></div>
     <div class="card"><h2>🔑 דרכי כניסה למערכת</h2>
       <p class="small muted">בנוסף לשם משתמש וסיסמה. העובד מזוהה לפי <b>המייל שמעודכן אצלו במסך "עובדים"</b> – בלי מייל מעודכן, אפשר להיכנס רק עם סיסמה.</p>
       <div class="status-line"><span class="badge pill-ok">פעיל</span><span><b>קוד בשיחה קולית</b> – הטלפון מצלצל ומקריא קוד. לפי הטלפון שמעודכן אצל העובד במסך "עובדים". לא פועל בשבת וחג.</span></div>
@@ -1080,7 +1107,8 @@ async function renderSettings() {
       <p class="small muted">שיחות יוצאות רק בימים א'–ה' בין 9:00 ל-20:00. מי שכבר שילם לא יקבל שיחה.</p>
     </div>
     <div class="card"><h2>גיבוי וייצוא</h2>
-      <p class="small muted">המערכת שומרת גיבוי אוטומטי יומי של מסד הנתונים בתיקייה data/backups (30 אחרונים). מומלץ גם להוריד גיבוי מדי פעם ולשמור מחוץ לשרת.</p>
+      ${inp('backup_keep', 'כמה גיבויים יומיים לשמור (30)', 'number', 'min="3" max="365" placeholder="30"')}
+      <p class="small muted">המערכת שומרת גיבוי אוטומטי יומי של מסד הנתונים בתיקייה data/backups. מומלץ גם להוריד גיבוי מדי פעם ולשמור מחוץ לשרת.</p>
       <div class="row"><a class="btn" href="/api/export.xlsx">ייצוא כל הנתונים ל-Excel</a><a class="btn" href="#/report">🖨️ דוח מסודר כ-PDF</a><a class="btn" href="/api/backup">הורדת גיבוי מלא של מסד הנתונים</a></div>
     </div>
     <div class="row" style="margin:16px 0"><button class="btn primary">שמירת הגדרות</button></div>
@@ -1128,6 +1156,7 @@ async function renderSettings() {
   { const pt = document.getElementById('popupTest'); if (pt) pt.onclick = () => { const f = (x) => String(x).replace(/\[שם\]/g, 'ישראל ישראלי').replace(/\[טלפון\]/g, '050-1234567').replace(/\[תמלול\]/g, '"שלום, אני אסדר את התשלום מחר."');
     const g = (n) => (document.querySelector(`[name="${n}"]`) || {}).value;
     showPopup({ title: f(g('popup_title') || '🎙️ [שם] השאיר הודעה'), text: f(g('popup_text') || '📞 [טלפון]\n[תמלול]'), link: '#/voice' }, { sound: g('popup_sound') !== '0', seconds: +(g('popup_seconds') || 0) }); }; }
+  { const h = document.querySelector('[name="work_days"]'); document.querySelectorAll('[data-wd]').forEach((c) => (c.onchange = () => { h.value = [...document.querySelectorAll('[data-wd]:checked')].map((x) => x.dataset.wd).join(','); })); }
   if (document.getElementById('testMail')) document.getElementById('testMail').onclick = async () => {
     try { await save(); await api('POST', '/api/settings/test-email', { to: document.getElementById('testTo').value }); toast('מייל הבדיקה נשלח – השליחה הופעלה'); renderSettings(); } catch (err) { toast(err.message, true); }
   };
@@ -1182,8 +1211,9 @@ const SET_CATS = [
   ['general', '⚙️ כללי ומראה', ['כללי', 'מראה ותצוגה', 'סמלים']],
   ['voicemgr', '🗣️ ניהול הודעות קוליות', null, '#/settings/voice'],
   ['sources', '🏛️ מוסדות וסוגי קבצים', null, '#/settings/sources'],
-  ['phone', '📞 טלפון ושיחות', ['המוקד הטלפוני', 'שליחה חכמה', 'הודעות קוליות – ימות המשיח']],
-  ['times', '🕯️ זמנים, שבת וחג', ['זמני שליחת', 'שבת וחג']],
+  ['phone', '📞 טלפון ושיחות', ['המוקד הטלפוני', 'שליחה חכמה', 'הודעות קוליות – ימות המשיח', 'זמני שיחה']],
+  ['times', '🕯️ זמנים, שבת וחג', ['זמני שליחת', 'שבת וחג', 'ימי עבודה']],
+  ['casework', '🗂️ טיפול בתיקים', ['טיפול בתיקים']],
   ['auto', '🤖 אוטומציות ותזכורות', ['הודעה חודשית', 'התראה על אמצעי תשלום', 'שעות התזכורות']],
   ['autopage', '📋 מצב התזכורות והרצה', null, '#/settings/automation'],
   ['stt', '🎙️ תמלול', ['תמלול']],
@@ -1214,7 +1244,7 @@ function settingsFrame(active, inner) {
 const DAYN = { 0: 'ראשון', 1: 'שני', 2: 'שלישי', 3: 'רביעי', 4: 'חמישי', 5: 'שישי' };
 const MAIL_ROWS = [
   ['👷 לעובדים', [
-    { k: 'email_voicemail', name: 'הודעה קולית שהשאירו', who: 'sel', when: () => 'כ-3 דקות אחרי שהאדם ניתק (עם התמלול וקישור להקלטה)' },
+    { k: 'email_voicemail', name: 'הודעה קולית שהשאירו', who: 'sel', when: (n) => `כשהתמלול מוכן – ולכל היותר ${n('mail_vm_wait_minutes', 15, 0, 120)} דקות אחרי (עם התמלול וההקלטה)` },
     { k: 'mail_callback', name: 'אדם לחץ לעבור למשרד', who: 'העובד האחראי על האדם', when: () => 'מיד – כדי שיחזרו אליו אם לא ענו' },
     { k: 'mail_new_case', name: 'קיבל תיקים חדשים', who: 'העובד שקיבל', when: () => 'מיד אחרי ייבוא קובץ או העברת תיקים אליו' },
     { k: 'mail_morning', name: 'סיכום בוקר "היום שלך"', who: 'כל עובד שיש לו תיקים', when: (n) => `ימים א'–ה' בשעה ${n('morning_hour', 8, 5, 12)}:00` },

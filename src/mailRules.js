@@ -157,7 +157,7 @@ function alertAdmins(subject, body) { for (const a of admins()) toUser(a, 'failu
 // מתוזמן – פעם בעשר דקות מהמתזמן; כל אחד מהם שולח לכל היותר פעם ביום / פעם אחת לכל דבר
 function runAll() {
   const out = {};
-  const h = new Date().getHours(), wd = new Date().getDay() <= 4;
+  const h = new Date().getHours(), wd = String(getSetting('work_days') || '0,1,2,3,4').split(',').map(Number).includes(new Date().getDay());
   const morning = num('morning_hour', 8);
   if (wd && h >= morning) {
     try { out.workerAlert = workerAlert(); } catch (e) { out.workerAlert = e.message; }

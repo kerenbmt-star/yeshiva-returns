@@ -226,7 +226,7 @@ async function processYemot() {
     if (!stillRelevant(v)) { db.prepare("UPDATE voice_calls SET status='cancelled', error='הטיפול הושלם לפני השליחה', updated_at=? WHERE id=?").run(now(), v.id); continue; }
     const ph = yemot.normPhone(v.phone);
     // שיחה אחת בכל פעם לכל מספר (שהתפריט יזהה את ההודעה הנכונה)
-    if (seen.has(ph) || db.prepare("SELECT 1 FROM voice_calls WHERE replace(replace(phone,'-',''),' ','') = ? AND status IN ('sent','sending') AND julianday('now','localtime') - julianday(updated_at) < 0.004").get(ph)) continue;
+    if (seen.has(ph) || db.prepare("SELECT 1 FROM voice_calls WHERE replace(replace(phone,'-',''),' ','') = ? AND status IN ('sent','sending') AND julianday('now','localtime') - julianday(updated_at) < ?").get(ph, require('./db').numSetting('same_number_gap_minutes', 6, 1, 120) / 1440)) continue;
     seen.add(ph); live.push(v);
   }
   if (!live.length) {
@@ -287,7 +287,7 @@ function retryUnanswered() {
   return n;
 }
 function markUnanswered() {
-  db.prepare("UPDATE voice_calls SET status='no_answer', updated_at=? WHERE status='sent' AND julianday('now','localtime') - julianday(updated_at) > 0.0105").run(now());
+  db.prepare("UPDATE voice_calls SET status='no_answer', updated_at=? WHERE status='sent' AND julianday('now','localtime') - julianday(updated_at) > ?").run(now(), require('./db').numSetting('unanswered_after_minutes', 15, 3, 120) / 1440);
   db.prepare("UPDATE voice_calls SET status='failed', error='השליחה לא הושלמה', updated_at=? WHERE status='sending' AND julianday('now','localtime') - julianday(updated_at) > 0.006").run(now());
 }
 

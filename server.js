@@ -4,7 +4,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const express = require('express');
 const ExcelJS = require('exceljs');
-const { db, DB_PATH, DATA_DIR, STATUSES, OPEN_STATUSES, getSetting, setSetting, now, today, heDate } = require('./src/db');
+const { db, DB_PATH, DATA_DIR, STATUSES, OPEN_STATUSES, getSetting, setSetting, now, today, heDate, numSetting } = require('./src/db');
 const auth = require('./src/auth');
 const importer = require('./src/importer');
 const integ = require('./src/integrations');
@@ -553,7 +553,9 @@ const OUTCOMES = {
 function nextWorkday(iso, add = 1) {
   const d = new Date(iso + 'T12:00:00');
   d.setDate(d.getDate() + add);
-  while (d.getDay() === 5 || d.getDay() === 6) d.setDate(d.getDate() + 1); // דילוג על שישי-שבת
+  // דילוג על ימים שאינם ימי עבודה (לפי ההגדרה; ברירת מחדל: שישי ושבת)
+  const wd = String(getSetting('work_days') || '0,1,2,3,4').split(',').map(Number).filter((x) => x >= 0 && x <= 6);
+  for (let i = 0; i < 7 && wd.length && !wd.includes(d.getDay()); i++) d.setDate(d.getDate() + 1);
   return d.toISOString().slice(0, 10);
 }
 app.post('/api/cases/:id/outcome', P('change_status'), (req, res) => {
@@ -567,9 +569,9 @@ app.post('/api/cases/:id/outcome', P('change_status'), (req, res) => {
     case 'no_answer': {
       const attempts = (c.attempts || 0) + 1;
       db.prepare('UPDATE cases SET attempts = ? WHERE id = ?').run(attempts, id);
-      followup = nextWorkday(t);
+      followup = nextWorkday(t, require('./src/db').numSetting('outcome_no_answer_days', 1, 0, 30));
       extra = `ניסיון ${attempts}. מעקב: ${heDate(followup)}`;
-      if (attempts >= 3) extra += '\nאחרי 3 ניסיונות – מומלץ לשלוח הודעה קולית.';
+      { const lim = require('./src/db').numSetting('outcome_no_answer_tries', 3, 1, 20); if (attempts >= lim) extra += `\nאחרי ${lim} ניסיונות – מומלץ לשלוח הודעה קולית.`; }
       break;
     }
     case 'callback':
@@ -578,11 +580,11 @@ app.post('/api/cases/:id/outcome', P('change_status'), (req, res) => {
       break;
     case 'promised':
       if (!date) return bad(res, 'יש לבחור את התאריך שבו התחייב לשלם');
-      followup = nextWorkday(date); extra = `התחייב לשלם עד ${heDate(date)}. בדיקה ב-${heDate(followup)}`;
-      if (followup > nextWorkday(t, 20)) newStatus = 'waiting';
+      followup = nextWorkday(date, require('./src/db').numSetting('outcome_promised_check_days', 1, 0, 30)); extra = `התחייב לשלם עד ${heDate(date)}. בדיקה ב-${heDate(followup)}`;
+      if (followup > nextWorkday(t, require('./src/db').numSetting('outcome_waiting_after_days', 20, 1, 120))) newStatus = 'waiting';
       break;
     case 'updated_method':
-      followup = date || nextWorkday(t, 30); newStatus = 'waiting';
+      followup = date || nextWorkday(t, require('./src/db').numSetting('outcome_method_check_days', 30, 1, 120)); newStatus = 'waiting';
       extra = `עדכן פרטי אמצעי תשלום. בדיקה אחרי החיוב הבא: ${heDate(followup)}`;
       break;
     case 'paid':
@@ -590,7 +592,7 @@ app.post('/api/cases/:id/outcome', P('change_status'), (req, res) => {
       newStatus = 'resolved'; extra = 'אושר שהחוב הוסדר';
       break;
     case 'cancel_request':
-      followup = nextWorkday(t); extra = 'הועבר להחלטת המנהל';
+      followup = nextWorkday(t, require('./src/db').numSetting('outcome_cancel_days', 1, 0, 30)); extra = 'הועבר להחלטת המנהל';
       for (const a of db.prepare("SELECT id FROM users WHERE role='admin' AND active=1").all())
         db.prepare('INSERT INTO notifications (user_id, case_id, kind, message) VALUES (?,?,?,?)').run(a.id, id, 'cancel', `${c.full_name || ''} מבקש לבטל את הוראת הקבע – נדרשת החלטה`);
       break;
@@ -1467,7 +1469,7 @@ app.get('/api/imports', (req, res) => {
 
 // ---------- הגדרות ----------
 const TEXT_KEYS = Object.keys(MSG.DEFAULTS);
-const SETTING_KEYS = [...TEXT_KEYS, 'push_enabled', 'popup_enabled', 'popup_sound', 'popup_seconds', 'popup_title', 'popup_text', 'voice_layout', 'mail_mute_until', 'mail_subject_voicemail', 'mail_design_voicemail', 'mail_design_worker', 'mail_design_admin', 'mail_design_contact', 'mail_style', 'mail_font', 'mail_font_size', 'mail_color', 'mail_bg', 'mail_header_title', 'mail_header_sub', 'mail_logo', 'mail_footer', 'mail_footer_note', 'mail_buttons', 'mail_test_mode', 'mail_daily_limit', 'mail_shabbat', 'mail_weekly_day', 'mail_worker_alert_days', 'mail_worker_alert_min', 'mail_contact_reminder_days', 'mail_contact_reminder_max', 'mail_contact_expiry_days', 'mail_morning', 'mail_nudge', 'mail_urgent', 'mail_stale', 'mail_new_case', 'mail_callback', 'mail_admin_daily', 'mail_weekly', 'mail_escalation', 'mail_worker_alert', 'mail_failures', 'mail_contact_return', 'mail_contact_reminder', 'mail_contact_expiry', 'mail_contact_return_subject', 'mail_contact_return_body', 'mail_contact_reminder_subject', 'mail_contact_reminder_body', 'mail_contact_expiry_subject', 'mail_contact_expiry_body', 'email_from_name', 'gas_url', 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
+const SETTING_KEYS = [...TEXT_KEYS, 'call_ring_seconds', 'record_max_seconds', 'mail_vm_wait_minutes', 'popup_who', 'same_number_gap_minutes', 'unanswered_after_minutes', 'friday_stop_hour', 'work_days', 'outcome_no_answer_days', 'outcome_no_answer_tries', 'outcome_promised_check_days', 'outcome_waiting_after_days', 'outcome_method_check_days', 'outcome_cancel_days', 'backup_keep', 'push_enabled', 'popup_enabled', 'popup_sound', 'popup_seconds', 'popup_title', 'popup_text', 'voice_layout', 'mail_mute_until', 'mail_subject_voicemail', 'mail_design_voicemail', 'mail_design_worker', 'mail_design_admin', 'mail_design_contact', 'mail_style', 'mail_font', 'mail_font_size', 'mail_color', 'mail_bg', 'mail_header_title', 'mail_header_sub', 'mail_logo', 'mail_footer', 'mail_footer_note', 'mail_buttons', 'mail_test_mode', 'mail_daily_limit', 'mail_shabbat', 'mail_weekly_day', 'mail_worker_alert_days', 'mail_worker_alert_min', 'mail_contact_reminder_days', 'mail_contact_reminder_max', 'mail_contact_expiry_days', 'mail_morning', 'mail_nudge', 'mail_urgent', 'mail_stale', 'mail_new_case', 'mail_callback', 'mail_admin_daily', 'mail_weekly', 'mail_escalation', 'mail_worker_alert', 'mail_failures', 'mail_contact_return', 'mail_contact_reminder', 'mail_contact_expiry', 'mail_contact_return_subject', 'mail_contact_return_body', 'mail_contact_reminder_subject', 'mail_contact_reminder_body', 'mail_contact_expiry_subject', 'mail_contact_expiry_body', 'email_from_name', 'gas_url', 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
   'office_phone', 'part_pause', 'show_hebrew_dates', 'accent_color', 'admin_home', 'session_days', 'daily_call_limit', 'retry_unanswered_hours', 'retry_unanswered_max', 'min_days_between_auto', 'warm_check', 'callback_same_minutes', 'google_client_id', 'shabbat_stop_minutes', 'shabbat_resume', 'block_chol_hamoed', 'block_tisha_bav', 'tts_rate', 'tts_voice', 'google_tts_key', 'google_tts_voice', 'transcription_mode', 'stt_openai_key', 'stt_openai_model', 'tab_icons', 'yemot_system', 'yemot_password', 'yemot_template_id', 'yemot_ivr_path', 'yemot_caller_id', 'nedarim_target', 'email_provider', 'brevo_api_key', 'email_from_name', 'new_contact_days', 'escalate_days', 'morning_hour', 'nudge_hour', 'urgent_hours', 'org_name', 'stale_days', 'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_pass', 'smtp_from', 'phone_provider', 'phone_api_url', 'phone_api_key', 'phone_caller_id', 'phone_message'];
 app.get('/api/settings', auth.requireAdmin, (req, res) => {
   const out = {};
@@ -1630,7 +1632,7 @@ async function dailyBackup() {
     const f = path.join(dir, `auto-${today()}.db`);
     if (!fs.existsSync(f)) await db.backup(f);
     const autos = fs.readdirSync(dir).filter((x) => x.startsWith('auto-')).sort();
-    autos.slice(0, Math.max(0, autos.length - 30)).forEach((x) => fs.unlinkSync(path.join(dir, x)));
+    autos.slice(0, Math.max(0, autos.length - numSetting('backup_keep', 30, 3, 365))).forEach((x) => fs.unlinkSync(path.join(dir, x)));
   } catch (e) { console.error('[backup]', e); }
 }
 

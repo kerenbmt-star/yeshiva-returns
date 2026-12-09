@@ -114,7 +114,7 @@ async function runPersonal(map) {
 // כשעונים, השיחה נכנסת לשלוחה 9 → השרת שלנו מקריא את הפרטים האישיים ומיד את התפריט 1/2.
 async function bridgeCalls(phones) {
   { const cal = require('./calendar').status(); if (cal.blocked) throw new Error(`עכשיו ${cal.reason} – לא מחייגים (שמירת שבת וחג)`); }
-  const params = { phones: phones.join(':'), ivrPath: `ivr2:/${ivrPath()}`, callsTimeOut: '30' };
+  const params = { phones: phones.join(':'), ivrPath: `ivr2:/${ivrPath()}`, callsTimeOut: String(require('./db').numSetting('call_ring_seconds', 30, 10, 90)) };
   if (getSetting('yemot_caller_id')) params.callerId = getSetting('yemot_caller_id');
   return call('CallExtensionBridging', params);
 }
@@ -275,8 +275,9 @@ async function retranscribe(localPathOrBuf) {
 }
 function recordCommand(callId) {
   const prompt = M().setting('ivr_record_prompt');
-  if (sttOn()) return `read=${ttsList(...M().toParts(prompt))}=msg,no,voice,he,no,,record,5,180`;
-  return `read=${ttsList(...M().toParts(prompt))}=rec,no,record,/${ivrPath()}/rec,${callId},no,yes,no,1,180`;
+  const maxSec = require('./db').numSetting('record_max_seconds', 180, 20, 600);
+  if (sttOn()) return `read=${ttsList(...M().toParts(prompt))}=msg,no,voice,he,no,,record,5,${maxSec}`;
+  return `read=${ttsList(...M().toParts(prompt))}=rec,no,record,/${ivrPath()}/rec,${callId},no,yes,no,1,${maxSec}`;
 }
 // מייל על הודעה קולית שהשאירו: נרשם במסד ונשלח כשהתמלול מוכן (או אחרי 15 דקות לכל היותר) – גם אם השרת הופעל מחדש
 function emailVoicemail(table, id, userIds) {
@@ -309,7 +310,7 @@ function processMailPending() {
   try {
     for (const p of db.prepare('SELECT * FROM mail_pending WHERE due_at <= ? ORDER BY id LIMIT 20').all(Date.now())) {
       const row = db.prepare(`SELECT transcript_status FROM ${p.tbl === 'voice_calls' ? 'voice_calls' : 'unknown_messages'} WHERE id = ?`).get(p.row_id);
-      if (row && row.transcript_status === 'pending' && Date.now() - p.created_at < 15 * 60e3) { db.prepare('UPDATE mail_pending SET due_at = ? WHERE id = ?').run(Date.now() + 60e3, p.id); continue; }
+      if (row && row.transcript_status === 'pending' && Date.now() - p.created_at < require('./db').numSetting('mail_vm_wait_minutes', 15, 0, 120) * 60e3) { db.prepare('UPDATE mail_pending SET due_at = ? WHERE id = ?').run(Date.now() + 60e3, p.id); continue; }
       db.prepare('DELETE FROM mail_pending WHERE id = ?').run(p.id);
       let ids = []; try { ids = JSON.parse(p.user_ids || '[]'); } catch (_) { /* */ }
       try { buildVoicemailMail(p.tbl, p.row_id, ids); } catch (e) { console.error('[yemot] voicemail email', e.message); }
@@ -353,6 +354,8 @@ const notifyUsers = (userIds, caseId, msg, kind = 'voice', ref = null) => {
   for (const u of ids) db.prepare('INSERT INTO notifications (user_id, case_id, kind, message, ref) VALUES (?,?,?,?,?)').run(u, caseId, kind, msg, ref);
   if (kind === 'voicemail') pushVoicemail(ids, caseId, ref);
 };
+// מי מקבל התראה (חלון קופץ / Windows) על הודעה שהשאירו – לפי ההגדרה
+const vmTargets = (handlers) => { const w = getSetting('popup_who') || 'both'; return w === 'admins' ? admins() : w === 'handlers' ? handlers : [...admins(), ...handlers]; };
 // התראה על המסך (Windows / טלפון) – גם כשהאתר סגור או כשעובדים בתוכנה אחרת. הנוסח = נוסח החלון הקופץ מההגדרות
 function pushVoicemail(userIds, caseId, ref) {
   try {
@@ -361,8 +364,7 @@ function pushVoicemail(userIds, caseId, ref) {
       : db.prepare('SELECT phone, transcript, NULL full_name FROM unknown_messages WHERE id = ?').get(+rid);
     const name = (row && row.full_name) || `מספר לא מזוהה (${(row && row.phone) || ''})`;
     const f = (x) => String(x).replace(/\[שם\]/g, name).replace(/\[טלפון\]/g, (row && row.phone) || '').replace(/\[תמלול\]/g, row && row.transcript ? `"${row.transcript}"` : '(התמלול בהכנה)').trim();
-    const admIds = admins();
-    require('./push').send([...userIds, ...admIds], { title: f(getSetting('popup_title') || '🎙️ [שם] השאיר הודעה'), body: f(getSetting('popup_text') || '📞 [טלפון]\n[תמלול]'),
+    require('./push').send(userIds, { title: f(getSetting('popup_title') || '🎙️ [שם] השאיר הודעה'), body: f(getSetting('popup_text') || '📞 [טלפון]\n[תמלול]'),
       url: `/#/voice?q=${encodeURIComponent((row && row.phone) || '')}`, tag: ref || undefined }).catch(() => {});
   } catch (e) { console.error('[push] voicemail', e.message); }
 }
@@ -478,7 +480,7 @@ function handleIvr(q) {
         .run(phone, q.rec ? `ivr2:/${ivrPath()}/rec/${callId}.wav` : null, srcId, text || null, sttOn() ? (text ? 'done' : 'failed') : (sttMode() === 'file' ? 'pending' : 'none')).lastInsertRowid;
       if (sttOn()) setTimeout(() => fetchApiVoiceFile(phone, 'unknown_messages', id), 4000);
       else if (sttMode() === 'file' && q.rec) setTimeout(() => transcribeRecording('unknown_messages', id, `ivr2:/${ivrPath()}/rec/${callId}.wav`), 4000);
-      notifyUsers([...admins(), ...sourceWorkers(srcId)], null, `הודעה קולית ממספר שאין לו תיק: ${phone}${text ? ' – "' + text.slice(0, 60) + '"' : ''}`, 'voicemail', `unknown_messages:${id}`);
+      notifyUsers(vmTargets(sourceWorkers(srcId)), null, `הודעה קולית ממספר שאין לו תיק: ${phone}${text ? ' – "' + text.slice(0, 60) + '"' : ''}`, 'voicemail', `unknown_messages:${id}`);
       emailVoicemail('unknown_messages', id, sourceWorkers(srcId));
     };
     if (q.rec || q.msg != null) { saveUnknown(q.msg); return savedReply(); }
@@ -530,7 +532,7 @@ function handleIvr(q) {
     if (sttOn()) setTimeout(() => fetchApiVoiceFile(phone, 'voice_calls', v.id), 4000);
     else if (sttMode() === 'file' && q.rec) setTimeout(() => transcribeRecording('voice_calls', v.id, `ivr2:/${ivrPath()}/rec/${callId}.wav`), 4000);
     log(`השאיר הודעה קולית${text ? `: "${text.slice(0, 200)}"` : ' (ההקלטה במסך "הודעות קוליות")'}`);
-    for (const c of cases) notifyUsers([c.assigned_user_id, ...sourceWorkers(c.source_id)], c.id, `${v.full_name || ''} השאיר הודעה קולית`, 'voicemail', `voice_calls:${v.id}`);
+    for (const c of cases) notifyUsers(vmTargets([c.assigned_user_id, ...sourceWorkers(c.source_id)]), c.id, `${v.full_name || ''} השאיר הודעה קולית`, 'voicemail', `voice_calls:${v.id}`);
     emailVoicemail('voice_calls', v.id, cases.flatMap((c) => [c.assigned_user_id, ...sourceWorkers(c.source_id)]));
     return savedReply();
   }

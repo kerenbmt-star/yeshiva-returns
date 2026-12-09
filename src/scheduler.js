@@ -10,9 +10,11 @@ const CASE_SQL = `SELECT c.*, ct.full_name, ct.phone1, s.name source_name,
 
 function quietTime(d = new Date()) {
   const day = d.getDay(); // 5 = שישי, 6 = שבת
-  return day === 6 || (day === 5 && d.getHours() >= 12);
+  return day === 6 || (day === 5 && d.getHours() >= require('./db').numSetting('friday_stop_hour', 12, 0, 24));
 }
-const workDayOK = (d = new Date()) => d.getDay() <= 4; // א'–ה'
+// ימי עבודה לתזכורות ולמיילים לעובדים (ברירת מחדל א'–ה')
+const workDays = () => String(getSetting('work_days') || '0,1,2,3,4').split(',').map(Number);
+const workDayOK = (d = new Date()) => workDays().includes(d.getDay());
 
 // התראה אחת לכל מפתח; מייל נוצר רק כשההתראה חדשה
 function notify(userId, caseId, kind, message, dedupKey, emailBody) {
@@ -163,4 +165,4 @@ async function tick() {
 }
 function start() { tick(); setInterval(tick, 10 * 60 * 1000); }
 
-module.exports = { start, runReminders, tick, quietTime };
+module.exports = { start, runReminders, tick, quietTime, workDayOK };

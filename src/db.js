@@ -355,6 +355,8 @@ function now() {
 function today() { return now().slice(0, 10); }
 function heDate(iso) { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso || ''); }
 
-module.exports = { db, DB_PATH, DATA_DIR, STATUSES, OPEN_STATUSES, getSetting, setSetting, now, today, heDate };
+// מספר מההגדרות, עם ברירת מחדל וגבולות (ברירת המחדל = ההתנהגות הקודמת, כך שלא משתנה כלום עד שמשנים)
+function numSetting(key, def, min = -Infinity, max = Infinity) { const n = parseFloat(getSetting(key)); return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : def; }
+module.exports = { db, DB_PATH, DATA_DIR, STATUSES, OPEN_STATUSES, getSetting, setSetting, now, today, heDate, numSetting };
 // שם השולח של כל המיילים
 if (getSetting('email_from_name_v1') !== '1') { setSetting('email_from_name', 'מערכת ניהול חזרות הו"ק ישיבת נתיבות שלום סלונים'); setSetting('email_from_name_v1', '1'); }
