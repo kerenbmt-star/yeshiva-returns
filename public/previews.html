@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>תצוגת רעיונות לעיצוב</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&family=Frank+Ruhl+Libre:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* ---------- ערכות עיצוב (מתג למעלה) ---------- */
+:root, [data-theme="current"] {
+  --bg: #f3f4f6; --card: #ffffff; --text: #111827; --muted: #6b7280; --border: #e5e7eb; --primary: #1d4ed8; --primary-soft: #e8efff; --accent: #1d4ed8;
+  --ok: #16a34a; --warn: #d97706; --bad: #dc2626; --radius: 12px; --shadow: 0 1px 3px rgba(0,0,0,.08); --head-font: 'Heebo', Arial, sans-serif; --card-border: 1px solid var(--border);
+}
+[data-theme="torah"] { --bg: #f6f3ec; --card: #fffdf8; --text: #1f2a3d; --muted: #6b6f7a; --border: #e3dccb; --primary: #1e3a5f; --primary-soft: #e9eef5; --accent: #b8860b; --radius: 6px; --shadow: none; --head-font: 'Frank Ruhl Libre', David, serif; }
+[data-theme="clean"] { --bg: #ffffff; --card: #ffffff; --text: #1f2937; --muted: #8a94a6; --border: #eef0f3; --primary: #0f766e; --primary-soft: #e6f4f2; --accent: #0f766e; --radius: 16px; --shadow: 0 6px 24px rgba(15,23,42,.06); --card-border: 0; }
+[data-theme="pro"] { --bg: #e8edf3; --card: #ffffff; --text: #0f172a; --muted: #64748b; --border: #d5dde8; --primary: #0b3b8c; --primary-soft: #dfe8f7; --accent: #0b3b8c; --ok: #15803d; --warn: #c2410c; --bad: #b91c1c; --radius: 8px; --shadow: 0 1px 2px rgba(0,0,0,.1); }
+[data-theme="warm"] { --bg: #faf6ef; --card: #fffdf9; --text: #3b3226; --muted: #8b7f6d; --border: #efe5d4; --primary: #3a86b4; --primary-soft: #e3f0f8; --accent: #e08a3c; --radius: 20px; --shadow: 0 4px 14px rgba(120,90,40,.08); }
+[data-theme="dark"] { --bg: #0f172a; --card: #1e293b; --text: #e5e7eb; --muted: #94a3b8; --border: #334155; --primary: #3b82f6; --primary-soft: #1e3a5f; --accent: #60a5fa; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --shadow: none; }
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: 'Heebo', Arial, sans-serif; font-size: 15px; line-height: 1.5; transition: background .3s, color .3s; }
+h1, h2, h3 { font-family: var(--head-font); margin: 0 0 8px; }
+a { color: var(--primary); }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 16px; }
+.topbar { position: sticky; top: 0; z-index: 50; background: var(--card); border-bottom: 1px solid var(--border); box-shadow: var(--shadow); }
+.topbar .wrap { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding-top: 10px; padding-bottom: 10px; }
+.topbar b { font-size: 17px; }
+.themes { display: flex; gap: 6px; flex-wrap: wrap; }
+.themes button { border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 999px; padding: 5px 12px; cursor: pointer; font: inherit; font-size: 13px; }
+.themes button.on { background: var(--primary); color: #fff; border-color: var(--primary); }
+.toc { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 0; font-size: 13px; }
+.toc a { text-decoration: none; background: var(--primary-soft); padding: 2px 9px; border-radius: 999px; }
+.intro { background: var(--primary-soft); border-radius: var(--radius); padding: 14px 16px; margin: 14px 0; }
+.idea { background: var(--card); border: var(--card-border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; margin: 18px 0; scroll-margin-top: 110px; }
+.idea-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.idea-head p { margin: 2px 0 0; color: var(--muted); font-size: 14px; max-width: 760px; }
+.num { display: inline-flex; width: 30px; height: 30px; border-radius: 50%; background: var(--primary); color: #fff; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; margin-inline-end: 8px; }
+.vote { display: flex; gap: 6px; }
+.vote button { border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 10px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: 14px; }
+.vote button.yes.on { background: var(--ok); color: #fff; border-color: var(--ok); }
+.vote button.no.on { background: var(--bad); color: #fff; border-color: var(--bad); }
+.demo { border: 1px dashed var(--border); border-radius: var(--radius); padding: 14px; background: var(--bg); overflow-x: auto; }
+.btn { border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 8px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: 14px; }
+.btn.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+.muted { color: var(--muted); } .small { font-size: 13px; }
+.badge { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; }
+.b-new { background: #e0e7ff; color: #3730a3; } .b-prog { background: #fef3c7; color: #92400e; } .b-wait { background: #e0f2fe; color: #075985; } .b-ok { background: #dcfce7; color: #166534; } .b-bad { background: #fee2e2; color: #991b1b; }
+[data-theme="dark"] .b-new, [data-theme="dark"] .b-prog, [data-theme="dark"] .b-wait, [data-theme="dark"] .b-ok, [data-theme="dark"] .b-bad { filter: brightness(.85) saturate(1.2); }
+table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: var(--radius); overflow: hidden; }
+th, td { text-align: right; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+th { font-size: 13px; color: var(--muted); font-weight: 600; background: var(--bg); }
+.grid { display: grid; gap: 12px; }
+
+/* 10 פירורי לחם */
+.crumbs { display: flex; gap: 6px; align-items: center; font-size: 14px; flex-wrap: wrap; }
+.crumbs a { text-decoration: none; padding: 2px 8px; border-radius: 6px; }
+.crumbs a:hover { background: var(--primary-soft); }
+.crumbs .sep { color: var(--muted); }
+/* 11 כרטיסים */
+.cards { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+.ccard { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow); }
+.ccard .top { display: flex; justify-content: space-between; align-items: center; }
+.ccard .amt { font-size: 22px; font-weight: 800; margin: 6px 0 2px; }
+.ccard .next { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 13px; }
+.ccard .acts { display: flex; gap: 6px; margin-top: 10px; }
+/* 12 קנבן */
+.kanban { display: grid; grid-template-columns: repeat(4, minmax(200px, 1fr)); gap: 10px; }
+.col { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; min-height: 230px; }
+.col h3 { font-size: 15px; display: flex; justify-content: space-between; }
+.col.over { outline: 2px dashed var(--primary); }
+.kcard { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; cursor: grab; font-size: 14px; }
+.kcard b { display: block; }
+/* 13 צפיפות */
+.dense td, .dense th { padding: 4px 10px; font-size: 13px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-bottom: 10px; }
+.seg button { border: 0; background: var(--card); color: var(--text); padding: 6px 14px; cursor: pointer; font: inherit; }
+.seg button.on { background: var(--primary); color: #fff; }
+/* 14 פס דחיפות */
+tr.u-late td:first-child { box-shadow: inset -5px 0 0 var(--bad); }
+tr.u-today td:first-child { box-shadow: inset -5px 0 0 var(--warn); }
+tr.u-ok td:first-child { box-shadow: inset -5px 0 0 var(--ok); }
+.legend { display: flex; gap: 14px; font-size: 13px; margin-top: 8px; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: middle; margin-inline-end: 4px; }
+/* 15 סינונים שמורים */
+.stabs { display: flex; gap: 6px; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+.stabs button { border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 999px; padding: 5px 12px; cursor: pointer; font: inherit; font-size: 14px; }
+.stabs button.on { background: var(--primary); color: #fff; border-color: var(--primary); }
+.stabs .cnt { background: rgba(0,0,0,.08); border-radius: 999px; padding: 0 7px; margin-inline-start: 6px; font-size: 12px; }
+/* 16-17 גרפים */
+.charts { grid-template-columns: 1.4fr 1fr; }
+.chartbox { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
+.bars text { font-size: 11px; fill: var(--muted); font-family: 'Heebo', Arial; }
+.hbar { display: grid; grid-template-columns: 110px 1fr 46px; gap: 8px; align-items: center; margin: 7px 0; font-size: 14px; }
+.hbar .track { height: 12px; background: var(--bg); border-radius: 999px; overflow: hidden; }
+.hbar .fill { height: 100%; background: var(--primary); border-radius: 999px; }
+.progress { height: 22px; background: var(--card); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; position: relative; }
+.progress .fill { height: 100%; background: linear-gradient(90deg, var(--ok), #4ade80); border-radius: 999px; transition: width 1.2s ease; }
+.pstats { display: flex; justify-content: space-between; font-size: 14px; margin-top: 6px; flex-wrap: wrap; gap: 6px; }
+/* 18 ציר זמן */
+.timeline { position: relative; padding-inline-start: 26px; }
+.timeline::before { content: ''; position: absolute; inset-inline-start: 9px; top: 4px; bottom: 4px; width: 2px; background: var(--border); }
+.tl { position: relative; margin-bottom: 14px; }
+.tl .dot { position: absolute; inset-inline-start: -26px; top: 2px; width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #fff; }
+.tl .when { font-size: 12.5px; color: var(--muted); }
+/* 20 נגן */
+.player { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+.prow { display: flex; gap: 12px; align-items: center; }
+.play { width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--primary); color: #fff; font-size: 18px; cursor: pointer; flex-shrink: 0; }
+.wave { flex: 1; display: flex; align-items: center; gap: 2px; height: 44px; cursor: pointer; }
+.wave span { flex: 1; background: var(--border); border-radius: 2px; transition: background .15s; }
+.wave span.on { background: var(--primary); }
+.speeds button { border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 6px; padding: 2px 7px; font: inherit; font-size: 12px; cursor: pointer; }
+.speeds button.on { background: var(--primary); color: #fff; }
+.transcript { margin-top: 12px; font-size: 16px; line-height: 1.9; }
+.transcript span { transition: background .2s; border-radius: 4px; padding: 0 1px; }
+.transcript span.said { background: var(--primary-soft); }
+/* 21 צ'אט */
+.chat { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); max-width: 520px; }
+.chat-h { padding: 10px 14px; border-bottom: 1px solid var(--border); display: flex; gap: 10px; align-items: center; }
+.avatar { width: 38px; height: 38px; border-radius: 50%; background: var(--primary); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+.chat-b { padding: 14px; display: flex; flex-direction: column; gap: 8px; background: var(--bg); }
+.bub { max-width: 80%; padding: 8px 12px; border-radius: 14px; font-size: 14px; box-shadow: var(--shadow); }
+.bub.out { align-self: flex-start; background: var(--card); border: 1px solid var(--border); border-start-start-radius: 4px; }
+.bub.in { align-self: flex-end; background: #dcf8c6; color: #1f2937; border-start-end-radius: 4px; }
+[data-theme="dark"] .bub.in { background: #14532d; color: #e5e7eb; }
+.bub .t { font-size: 11px; color: var(--muted); margin-top: 3px; }
+.mini-wave { display: inline-flex; gap: 2px; align-items: center; height: 18px; vertical-align: middle; margin-inline-start: 6px; }
+.mini-wave i { width: 3px; background: currentColor; opacity: .5; border-radius: 2px; }
+/* 22 תוויות */
+.labels { display: flex; gap: 6px; flex-wrap: wrap; }
+.lbl { border: 1px solid var(--border); border-radius: 999px; padding: 3px 11px; cursor: pointer; font-size: 13px; background: var(--card); color: var(--text); user-select: none; }
+.lbl.on { color: #fff; border-color: transparent; }
+/* 23-24 כותרת */
+.apphead { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+.brand { display: flex; gap: 12px; align-items: center; }
+.logo { width: 46px; height: 46px; border-radius: 12px; background: var(--primary); display: flex; align-items: center; justify-content: center; }
+.greet { font-size: 20px; font-weight: 700; font-family: var(--head-font); }
+.hdate { text-align: center; background: var(--primary-soft); border-radius: 12px; padding: 6px 14px; }
+.hdate b { font-size: 18px; display: block; font-family: var(--head-font); }
+/* 25 אנימציות */
+.saved { display: inline-flex; align-items: center; gap: 6px; color: var(--ok); font-weight: 700; opacity: 0; transform: scale(.6); transition: all .35s cubic-bezier(.2,1.6,.4,1); }
+.saved.show { opacity: 1; transform: none; }
+.check { width: 26px; height: 26px; border-radius: 50%; background: var(--ok); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+.slide { margin-top: 12px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; max-width: 420px; transform: translateY(14px); opacity: 0; transition: all .35s ease; pointer-events: none; }
+.slide.show { transform: none; opacity: 1; pointer-events: auto; }
+/* 26 אייקונים */
+.navcmp { grid-template-columns: 1fr 1fr; }
+.nav-demo { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; }
+.nav-demo div { display: flex; gap: 10px; align-items: center; padding: 7px 8px; border-radius: 8px; }
+.nav-demo div:hover { background: var(--primary-soft); }
+.nav-demo svg { width: 20px; height: 20px; stroke: var(--primary); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+/* 27 כניסה */
+.login { border-radius: var(--radius); min-height: 330px; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, var(--primary), #0b1f44); position: relative; overflow: hidden; padding: 20px; }
+.login::before { content: ''; position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.08) 1px, transparent 1px); background-size: 18px 18px; }
+.lbox { position: relative; background: #fff; color: #111827; border-radius: 16px; padding: 24px; width: 320px; box-shadow: 0 20px 50px rgba(0,0,0,.3); text-align: center; }
+.lbox input { width: 100%; padding: 10px; border: 1px solid #e5e7eb; border-radius: 8px; margin: 6px 0; font: inherit; }
+/* 28 דוח */
+.paper { background: #fff; color: #111827; max-width: 640px; margin: 0 auto; box-shadow: 0 4px 20px rgba(0,0,0,.12); padding: 28px 32px; border-radius: 4px; font-size: 13.5px; }
+.paper .ph { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #1e3a5f; padding-bottom: 10px; margin-bottom: 14px; }
+.paper table { font-size: 13px; } .paper th { background: #f1f5f9; color: #334155; }
+.paper .pf { display: flex; justify-content: space-between; border-top: 1px solid #e5e7eb; margin-top: 18px; padding-top: 8px; color: #6b7280; font-size: 12px; }
+/* 30 אפליקציה */
+.desk { background: linear-gradient(160deg, #3b82f6, #1e3a8a); border-radius: var(--radius); min-height: 220px; padding: 18px; display: flex; gap: 22px; align-items: flex-start; flex-wrap: wrap; }
+.dicon { width: 84px; text-align: center; color: #fff; font-size: 12.5px; text-shadow: 0 1px 2px rgba(0,0,0,.5); }
+.dicon .ic { width: 56px; height: 56px; margin: 0 auto 4px; border-radius: 14px; background: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 3px 8px rgba(0,0,0,.25); }
+.install { background: #fff; color: #111827; border-radius: 12px; padding: 14px; width: 300px; box-shadow: 0 10px 30px rgba(0,0,0,.3); }
+/* סיכום */
+.summary { position: sticky; bottom: 0; z-index: 40; background: var(--card); border-top: 2px solid var(--primary); box-shadow: 0 -4px 16px rgba(0,0,0,.08); }
+.summary .wrap { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding-top: 10px; padding-bottom: 10px; }
+textarea.out { width: 100%; min-height: 70px; font: inherit; border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: var(--card); color: var(--text); }
+@media (max-width: 760px) {
+  .charts, .navcmp { grid-template-columns: 1fr; }
+  .kanban { grid-template-columns: repeat(4, 220px); }
+  .wrap { padding: 12px; }
+}
+</style>
+</head>
+<body data-theme="current">
+
+<div class="topbar"><div class="wrap">
+  <b>🎨 תצוגת רעיונות – לפני אישור</b>
+  <span class="small muted">סגנון:</span>
+  <div class="themes" id="themes">
+    <button data-t="current" class="on">כמו היום</button>
+    <button data-t="torah">משרד תורני מכובד</button>
+    <button data-t="clean">נקי ואוורירי</button>
+    <button data-t="pro">לוח בקרה מקצועי</button>
+    <button data-t="warm">חם וידידותי</button>
+    <button data-t="dark">מצב כהה</button>
+  </div>
+  <div class="toc" id="toc"></div>
+</div></div>
+
+<div class="wrap">
+  <div class="intro">
+    <b>זה רק דף תצוגה – שום דבר לא השתנה בתוכנה.</b> כל הנתונים כאן לדוגמה בלבד.<br>
+    למעלה אפשר להחליף <b>סגנון</b> – וכל הדוגמאות בדף מתחלפות לפיו. ליד כל רעיון יש <b>👍 רוצה / 👎 לא</b>, ובתחתית הדף מופיע סיכום הבחירות – מעתיקים אותו ושולחים לי.
+  </div>
+
+  <!-- 10 -->
+  <section class="idea" id="i10" data-n="10" data-name="פירורי לחם">
+    <div class="idea-head"><div><h2><span class="num">10</span>פירורי לחם – איפה אני נמצא</h2><p>שורה קטנה בראש כל מסך שמראה את הדרך, ואפשר לחזור לכל שלב בלחיצה.</p></div><div class="vote"></div></div>
+    <div class="demo">
+      <div class="crumbs"><a href="#i10">🏠 ראשי</a><span class="sep">›</span><a href="#i10">תיקים</a><span class="sep">›</span><a href="#i10">ישראל ישראלי</a><span class="sep">›</span><b>תיק 12 – חזרות ישיבה</b></div>
+    </div>
+  </section>
+
+  <!-- 11 -->
+  <section class="idea" id="i11" data-n="11" data-name="כרטיסים במקום טבלה">
+    <div class="idea-head"><div><h2><span class="num">11</span>כרטיסים במקום טבלה</h2><p>כל תיק ככרטיס: שם, סכום, מה קרה אחרון ומה הצעד הבא. נוח במיוחד בטלפון. אפשר יהיה לבחור בין טבלה לכרטיסים.</p></div><div class="vote"></div></div>
+    <div class="demo"><div class="grid cards" id="cards"></div></div>
+  </section>
+
+  <!-- 12 -->
+  <section class="idea" id="i12" data-n="12" data-name="לוח קנבן">
+    <div class="idea-head"><div><h2><span class="num">12</span>לוח קנבן – גוררים תיק בין עמודות</h2><p>עמודה לכל מצב. <b>נסה לגרור כרטיס</b> מעמודה לעמודה – כך משנים סטטוס בלי לפתוח את התיק.</p></div><div class="vote"></div></div>
+    <div class="demo"><div class="kanban" id="kanban"></div></div>
+  </section>
+
+  <!-- 13 -->
+  <section class="idea" id="i13" data-n="13" data-name="צפיפות לבחירה">
+    <div class="idea-head"><div><h2><span class="num">13</span>צפיפות לבחירה</h2><p>"רגיל" או "צפוף" – בצפוף נכנסות הרבה יותר שורות במסך. <b>נסה ללחוץ.</b></p></div><div class="vote"></div></div>
+    <div class="demo"><div class="seg" id="dens"><button class="on" data-d="0">רגיל</button><button data-d="1">צפוף</button></div><div id="denseTable"></div></div>
+  </section>
+
+  <!-- 14 -->
+  <section class="idea" id="i14" data-n="14" data-name="פס צבע לפי דחיפות">
+    <div class="idea-head"><div><h2><span class="num">14</span>פס צבע לפי דחיפות</h2><p>פס דק בצד כל שורה: אדום – באיחור, כתום – היום, ירוק – בסדר. רואים מה דחוף בלי לקרוא.</p></div><div class="vote"></div></div>
+    <div class="demo"><div id="urgTable"></div><div class="legend"><span><i style="background:var(--bad)"></i>באיחור</span><span><i style="background:var(--warn)"></i>היום</span><span><i style="background:var(--ok)"></i>בסדר</span></div></div>
+  </section>
+
+  <!-- 15 -->
+  <section class="idea" id="i15" data-n="15" data-name="סינונים שמורים">
+    <div class="idea-head"><div><h2><span class="num">15</span>סינונים שמורים כלשוניות</h2><p>שומרים סינון שמשתמשים בו הרבה (למשל "התרומות שלי שלא טופלו"), והוא נשאר כלשונית קבועה עם מונה.</p></div><div class="vote"></div></div>
+    <div class="demo">
+      <div class="stabs" id="stabs">
+        <button class="on">כל התיקים<span class="cnt">42</span></button>
+        <button>התרומות שלי שלא טופלו<span class="cnt">7</span></button>
+        <button>השאירו הודעה – לחזור אליהם<span class="cnt">4</span></button>
+        <button>ת"ת – מעל 500 ₪<span class="cnt">3</span></button>
+        <button class="muted">＋ שמירת הסינון הנוכחי</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 16-17 -->
+  <section class="idea" id="i16" data-n="16" data-name="גרפים במסך הבקרה">
+    <div class="idea-head"><div><h2><span class="num">16</span>גרפים במסך הבקרה</h2><p>כמה חזר כל חודש מול כמה הוסדר, ואחוז הצלחה לפי מוסד ולפי עובד.</p></div><div class="vote"></div></div>
+    <div class="demo"><div class="grid charts">
+      <div class="chartbox"><b>חזרות מול הסדרות – 6 חודשים</b><div id="barChart"></div><div class="legend"><span><i style="background:var(--muted)"></i>חזר</span><span><i style="background:var(--primary)"></i>הוסדר</span></div></div>
+      <div class="chartbox"><b>אחוז הסדרה לפי מוסד</b><div id="hbars1"></div><b style="display:block;margin-top:10px">לפי עובד</b><div id="hbars2"></div></div>
+    </div></div>
+  </section>
+
+  <section class="idea" id="i17" data-n="17" data-name="מד התקדמות חודשי">
+    <div class="idea-head"><div><h2><span class="num">17</span>מד התקדמות חודשי</h2><p>פס אחד שמראה כמה מהחזרות של החודש כבר הוסדרו – מעודד ורואים מיד איפה עומדים.</p></div><div class="vote"></div></div>
+    <div class="demo"><b>כסלו תשפ״ז – 68% הוסדרו</b><div class="progress" style="margin-top:8px"><div class="fill" id="prog" style="width:0"></div></div>
+      <div class="pstats"><span>✅ הוסדרו: <b>57</b> (₪24,180)</span><span>⏳ בטיפול: <b>19</b></span><span>📵 לא טופלו: <b>8</b></span><span class="muted">סה״כ 84 חזרות</span></div></div>
+  </section>
+
+  <!-- 18 -->
+  <section class="idea" id="i18" data-n="18" data-name="ציר זמן בכרטיס אדם">
+    <div class="idea-head"><div><h2><span class="num">18</span>ציר זמן בכרטיס אדם</h2><p>כל מה שקרה עם האדם לאורך זמן, מלמעלה (חדש) למטה (ישן) – במבט אחד.</p></div><div class="vote"></div></div>
+    <div class="demo"><div class="timeline" id="timeline"></div></div>
+  </section>
+
+  <!-- 20 -->
+  <section class="idea" id="i20" data-n="20" data-name="נגן הקלטות עם תמלול נצבע">
+    <div class="idea-head"><div><h2><span class="num">20</span>נגן הקלטות יפה</h2><p>גל קול, מהירות השמעה (×1, ×1.5, ×2), והתמלול נצבע תוך כדי השמעה. <b>לחץ ▶</b> (כאן זו הדמיה בלי קול).</p></div><div class="vote"></div></div>
+    <div class="demo"><div class="player">
+      <div class="prow"><button class="play" id="playBtn">▶</button><div class="wave" id="wave"></div><span class="small muted" id="ptime">0:00 / 0:18</span></div>
+      <div class="row small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><span class="muted">מהירות:</span><span class="speeds" id="speeds"><button class="on" data-s="1">×1</button> <button data-s="1.5">×1.5</button> <button data-s="2">×2</button></span></div>
+      <div class="transcript" id="transcript"></div>
+    </div></div>
+  </section>
+
+  <!-- 21 -->
+  <section class="idea" id="i21" data-n="21" data-name="תיבת דואר קולי בסגנון וואטסאפ">
+    <div class="idea-head"><div><h2><span class="num">21</span>תיבת דואר קולי בסגנון וואטסאפ</h2><p>לכל אדם – "שיחה": מה נשלח אליו (מימין) ומה הוא ענה (משמאל, בירוק), לפי הסדר.</p></div><div class="vote"></div></div>
+    <div class="demo"><div class="chat">
+      <div class="chat-h"><div class="avatar">יכ</div><div><b>יעקב כהן</b><div class="small muted">052-7654321 · חזרות ת״ת</div></div></div>
+      <div class="chat-b">
+        <div class="bub out">📞 נשלחה הודעה: חזרה הוראת קבע – שכר לימוד, 300 ₪<div class="t">א׳ כסלו · 10:12 · שמע הכל ✓✓</div></div>
+        <div class="bub in">🎙️<span class="mini-wave"><i style="height:6px"></i><i style="height:14px"></i><i style="height:9px"></i><i style="height:16px"></i><i style="height:7px"></i><i style="height:12px"></i></span> 0:14<br>"שלום, קיבלתי. הכרטיס הוחלף, אעביר פרטים מחר."<div class="t">א׳ כסלו · 10:13</div></div>
+        <div class="bub out">📞 תזכורת: עדיין לא הוסדר<div class="t">ח׳ כסלו · 11:30 · לא ענה</div></div>
+        <div class="bub in">☎️ לחץ לעבור למשרד<div class="t">ח׳ כסלו · 16:02</div></div>
+        <div class="bub out">✅ סומן: עדכן אמצעי תשלום<div class="t">ח׳ כסלו · 16:05 · ע״י הרשי</div></div>
+      </div>
+    </div></div>
+  </section>
+
+  <!-- 22 -->
+  <section class="idea" id="i22" data-n="22" data-name="תוויות צבעוניות להודעות">
+    <div class="idea-head"><div><h2><span class="num">22</span>תוויות צבעוניות להודעות</h2><p>העובד מסמן הודעה בלחיצה – "דחוף", "ביקש לחזור", "שילם"... ואפשר לסנן לפי תווית. <b>נסה ללחוץ.</b> את רשימת התוויות והצבעים מגדירים בהגדרות.</p></div><div class="vote"></div></div>
+    <div class="demo">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><div><b>שלום לוי</b> <span class="small muted">· "אני רוצה לדבר עם מישהו לגבי ההוראה..."</span></div>
+      <div class="labels" id="labels"></div></div>
+    </div>
+  </section>
+
+  <!-- 23-24 -->
+  <section class="idea" id="i23" data-n="23" data-name="לוגו וברכה אישית">
+    <div class="idea-head"><div><h2><span class="num">23</span>לוגו המוסד וברכה אישית</h2><p>הלוגו של הישיבה בראש המסך (מעלים אותו בהגדרות), וברכה לפי השעה: "בוקר טוב / צהריים טובים / ערב טוב".</p></div><div class="vote"></div></div>
+    <div class="demo"><div class="apphead"><div class="brand"><div class="logo"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg></div>
+      <div><div class="greet" id="greet">בוקר טוב, שמואל 👋</div><div class="small muted">יש לך היום 5 שיחות, 3 הודעות חדשות ו-2 תיקים באיחור</div></div></div>
+      <span class="small muted">ישיבת נתיבות שלום סלונים</span></div></div>
+  </section>
+
+  <section class="idea" id="i24" data-n="24" data-name="תאריך עברי ופרשת השבוע">
+    <div class="idea-head"><div><h2><span class="num">24</span>תאריך עברי בולט ופרשת השבוע</h2><p>בראש המסך: התאריך העברי, פרשת השבוע, ומועד אם יש (מחושב אוטומטית).</p></div><div class="vote"></div></div>
+    <div class="demo"><div class="apphead"><div class="greet">מסך הבקרה</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><div class="hdate"><b>כ״ט כסלו תשפ״ז</b><span class="small muted">יום ד׳ · 09/12/2026</span></div><div class="hdate"><b>פרשת מקץ</b><span class="small muted">🕎 חנוכה – ו׳ נרות</span></div></div></div></div>
+  </section>
+
+  <!-- 25 -->
+  <section class="idea" id="i25" data-n="25" data-name="אנימציות עדינות">
+    <div class="idea-head"><div><h2><span class="num">25</span>אנימציות עדינות</h2><p>"וי" ירוק כשנשמר, וחלונות שנפתחים בהחלקה רכה. <b>נסה את הכפתורים.</b></p></div><div class="vote"></div></div>
+    <div class="demo">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn primary" id="saveDemo">💾 שמירה</button><span class="saved" id="saved"><span class="check">✓</span> נשמר</span>
+      <button class="btn" id="slideBtn">פתיחת חלון</button></div>
+      <div class="slide" id="slide"><b>תיעוד שיחה</b><p class="small muted" style="margin:6px 0">החלון נכנס בהחלקה עדינה במקום לקפוץ.</p><button class="btn" id="slideClose">סגירה</button></div>
+    </div>
+  </section>
+
+  <!-- 26 -->
+  <section class="idea" id="i26" data-n="26" data-name="אייקונים אחידים">
+    <div class="idea-head"><div><h2><span class="num">26</span>אייקונים אחידים ומקצועיים</h2><p>במקום האימוג'ים (צבעוניים, שונים בכל מחשב) – סט אייקונים אחיד בצבע של התוכנה.</p></div><div class="vote"></div></div>
+    <div class="demo"><div class="grid navcmp">
+      <div><div class="small muted" style="margin-bottom:6px">היום</div><div class="nav-demo"><div>📋 תיקים</div><div>🗣️ הודעות קוליות</div><div>👥 אנשי קשר</div><div>📥 ייבוא</div><div>⚙️ הגדרות</div></div></div>
+      <div><div class="small muted" style="margin-bottom:6px">אחרי</div><div class="nav-demo">
+        <div><svg viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h6"/></svg>תיקים</div>
+        <div><svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>הודעות קוליות</div>
+        <div><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>אנשי קשר</div>
+        <div><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/></svg>ייבוא</div>
+        <div><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>הגדרות</div>
+      </div></div>
+    </div></div>
+  </section>
+
+  <!-- 27 -->
+  <section class="idea" id="i27" data-n="27" data-name="מסך כניסה מעוצב">
+    <div class="idea-head"><div><h2><span class="num">27</span>מסך כניסה מעוצב</h2><p>רקע בצבעי המוסד, הלוגו במרכז, ואפשר להעלות תמונת רקע של הישיבה.</p></div><div class="vote"></div></div>
+    <div class="demo"><div class="login"><div class="lbox">
+      <div class="logo" style="margin:0 auto 10px"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg></div>
+      <div style="font-family:'Frank Ruhl Libre',serif;font-size:20px;font-weight:700">ישיבת נתיבות שלום סלונים</div><div style="color:#6b7280;font-size:13px;margin-bottom:10px">מערכת ניהול חזרות הוראות קבע</div>
+      <input placeholder="שם משתמש"><input placeholder="סיסמה" type="password"><button class="btn primary" style="width:100%;margin-top:6px;padding:10px">כניסה</button>
+      <div style="font-size:12.5px;color:#6b7280;margin-top:10px">או: קוד בשיחה קולית · קוד למייל</div>
+    </div></div></div>
+  </section>
+
+  <!-- 28 -->
+  <section class="idea" id="i28" data-n="28" data-name="דוח PDF מעוצב">
+    <div class="idea-head"><div><h2><span class="num">28</span>דוח PDF מעוצב להנהלה</h2><p>לוגו וכותרת, סיכום בראש הדוח, טבלה מסודרת, ובתחתית תאריך ומספר עמוד. <button class="btn" id="printBtn">🖨️ לראות כהדפסה</button></p></div><div class="vote"></div></div>
+    <div class="demo"><div class="paper" id="paper">
+      <div class="ph"><div><div style="font-family:'Frank Ruhl Libre',serif;font-size:19px;font-weight:700;color:#1e3a5f">ישיבת נתיבות שלום סלונים</div><div style="color:#6b7280">דוח חזרות הוראות קבע – כסלו תשפ״ז</div></div>
+        <div class="logo" style="background:#1e3a5f"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg></div></div>
+      <div style="display:flex;gap:18px;margin-bottom:12px;flex-wrap:wrap"><div><b style="font-size:18px">84</b><div style="color:#6b7280">חזרות</div></div><div><b style="font-size:18px">₪35,560</b><div style="color:#6b7280">סכום</div></div><div><b style="font-size:18px">68%</b><div style="color:#6b7280">הוסדרו</div></div></div>
+      <table><thead><tr><th>מוסד</th><th>חזרות</th><th>הוסדרו</th><th>סכום פתוח</th></tr></thead><tbody>
+        <tr><td>חזרות ישיבה</td><td>31</td><td>24</td><td>₪3,120</td></tr><tr><td>חזרות ת״ת</td><td>28</td><td>17</td><td>₪5,940</td></tr><tr><td>חזרות תרומות</td><td>25</td><td>16</td><td>₪2,320</td></tr></tbody></table>
+      <div class="pf"><span>הופק: 09/12/2026 · כ״ט כסלו תשפ״ז</span><span>עמוד 1 מתוך 3</span></div>
+    </div></div>
+  </section>
+
+  <!-- 30 -->
+  <section class="idea" id="i30" data-n="30" data-name="התקנה כאפליקציה">
+    <div class="idea-head"><div><h2><span class="num">30</span>התקנה כ"אפליקציה" במחשב ובטלפון</h2><p>אייקון של התוכנה על שולחן העבודה ובטלפון. נפתח בחלון משלו – בלי שורת כתובת ובלי לשוניות של דפדפן – כמו תוכנה רגילה.</p></div><div class="vote"></div></div>
+    <div class="demo"><div class="desk">
+      <div class="dicon"><div class="ic"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#1d4ed8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg></div>חזרות הו״ק</div>
+      <div class="dicon"><div class="ic">📁</div>מסמכים</div>
+      <div class="install"><b>להתקין את "חזרות הו״ק"?</b><p style="font-size:13px;color:#6b7280;margin:6px 0 10px">יופיע אייקון על שולחן העבודה, והתוכנה תיפתח בחלון משלה.</p><div style="display:flex;gap:6px"><button class="btn primary">התקנה</button><button class="btn">לא עכשיו</button></div></div>
+    </div></div>
+  </section>
+</div>
+
+<div class="summary"><div class="wrap">
+  <b>הבחירות שלי:</b> <span id="sumTxt" class="small muted">עוד לא סימנת כלום</span>
+  <button class="btn primary" id="copyBtn">📋 העתקה לשליחה</button>
+</div></div>
+
+<script>
+(function () {
+  const $ = (s) => document.querySelector(s);
+  // --- סגנון ---
+  const setTheme = (t) => { document.body.dataset.theme = t; document.querySelectorAll('#themes button').forEach((b) => b.classList.toggle('on', b.dataset.t === t)); try { localStorage.setItem('pvTheme', t); } catch (_) {} drawCharts(); if (typeof summary === 'function') summary(); };
+  document.querySelectorAll('#themes button').forEach((b) => (b.onclick = () => setTheme(b.dataset.t)));
+  // --- תוכן עניינים + הצבעה ---
+  const ideas = [...document.querySelectorAll('.idea')];
+  $('#toc').innerHTML = ideas.map((s) => `<a href="#${s.id}">${s.dataset.n}</a>`).join('');
+  let votes = {}; try { votes = JSON.parse(localStorage.getItem('pvVotes') || '{}') || {}; } catch (_) { votes = {}; }
+  const THEMES = { current: 'כמו היום', torah: 'משרד תורני מכובד', clean: 'נקי ואוורירי', pro: 'לוח בקרה מקצועי', warm: 'חם וידידותי', dark: 'מצב כהה' };
+  const summary = () => {
+    const y = ideas.filter((s) => votes[s.dataset.n] === 'y').map((s) => s.dataset.n), n = ideas.filter((s) => votes[s.dataset.n] === 'n').map((s) => s.dataset.n);
+    $('#sumTxt').textContent = (y.length || n.length) ? `רוצה: ${y.join(', ') || '—'} · לא: ${n.join(', ') || '—'} · סגנון: ${THEMES[document.body.dataset.theme]}` : 'עוד לא סימנת כלום';
+  };
+  ideas.forEach((s) => {
+    const v = s.querySelector('.vote'); const n = s.dataset.n;
+    v.innerHTML = '<button class="yes">👍 רוצה</button><button class="no">👎 לא</button>';
+    const paint = () => { v.querySelector('.yes').classList.toggle('on', votes[n] === 'y'); v.querySelector('.no').classList.toggle('on', votes[n] === 'n'); };
+    v.querySelector('.yes').onclick = () => { votes[n] = votes[n] === 'y' ? '' : 'y'; save(); paint(); };
+    v.querySelector('.no').onclick = () => { votes[n] = votes[n] === 'n' ? '' : 'n'; save(); paint(); };
+    paint();
+  });
+  function save() { try { localStorage.setItem('pvVotes', JSON.stringify(votes)); } catch (_) {} summary(); }
+  $('#copyBtn').onclick = () => {
+    const y = ideas.filter((s) => votes[s.dataset.n] === 'y').map((s) => `${s.dataset.n} (${s.dataset.name})`), n = ideas.filter((s) => votes[s.dataset.n] === 'n').map((s) => s.dataset.n);
+    const t = `בחרתי מתצוגת הרעיונות:\nרוצה: ${y.join(', ') || 'אין'}\nלא רוצה: ${n.join(', ') || 'אין'}\nסגנון שאהבתי: ${THEMES[document.body.dataset.theme]}`;
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => alert('הועתק! עכשיו אפשר להדביק לי בשיחה.')).catch(() => prompt('העתק את הטקסט:', t));
+  };
+
+  // --- נתוני דוגמה ---
+  const people = [
+    { n: 'ישראל ישראלי', ph: '050-1234567', amt: 540, src: 'חזרות ישיבה', item: 'שכר לימוד', st: 'new', last: 'עוד לא נוצר קשר', next: 'היום', u: 'today' },
+    { n: 'יעקב כהן', ph: '052-7654321', amt: 300, src: 'חזרות ת״ת', item: 'שכ״ל ת״ת', st: 'prog', last: 'השאיר הודעה: "אעביר פרטים מחר"', next: 'מחר – לבדוק', u: 'ok' },
+    { n: 'אברהם לוי', ph: '053-1112233', amt: 180, src: 'חזרות תרומות', item: 'תרומה חודשית', st: 'wait', last: 'התחייב לשלם עד 15/12', next: '16/12', u: 'ok' },
+    { n: 'שמעון פרץ', ph: '054-9998877', amt: 270, src: 'חזרות ישיבה', item: 'שכר לימוד', st: 'prog', last: 'לא ענה (2 ניסיונות)', next: 'באיחור 3 ימים', u: 'late' },
+    { n: 'משה מרדכי', ph: '058-3295800', amt: 100, src: 'חזרות תרומות', item: 'תרומה', st: 'new', last: 'נשלחה הודעה – שמע הכל', next: 'היום', u: 'today' },
+    { n: 'דוד גולד', ph: '052-7117679', amt: 420, src: 'חזרות ת״ת', item: 'הסעה', st: 'ok', last: 'שילם ✓', next: '—', u: 'ok' },
+  ];
+  const ST = { new: ['חדש', 'b-new'], prog: ['בטיפול', 'b-prog'], wait: ['ממתין', 'b-wait'], ok: ['הוסדר', 'b-ok'] };
+  const money = (x) => '₪' + x.toLocaleString('he-IL');
+  // 11
+  $('#cards').innerHTML = people.map((p) => `<div class="ccard"><div class="top"><b>${p.n}</b><span class="badge ${ST[p.st][1]}">${ST[p.st][0]}</span></div>
+    <div class="amt">${money(p.amt)}</div><div class="small muted">${p.src} · ${p.item}</div><div class="small" style="margin-top:6px">🕘 ${p.last}</div>
+    <div class="next">➡️ הצעד הבא: <b>${p.next}</b></div><div class="acts"><button class="btn primary" style="font-size:13px">תיעוד שיחה</button><button class="btn" style="font-size:13px">📞 ${p.ph}</button></div></div>`).join('');
+  // 12 קנבן עם גרירה
+  const cols = [['new', 'חדש'], ['prog', 'בטיפול'], ['wait', 'ממתין'], ['ok', 'הוסדר']];
+  const drawK = () => {
+    $('#kanban').innerHTML = cols.map(([k, l]) => `<div class="col" data-k="${k}"><h3>${l}<span class="muted">${people.filter((p) => p.st === k).length}</span></h3>
+      ${people.map((p, i) => (p.st === k ? `<div class="kcard" draggable="true" data-i="${i}"><b>${p.n}</b><span class="small muted">${money(p.amt)} · ${p.src}</span></div>` : '')).join('')}</div>`).join('');
+    document.querySelectorAll('.kcard').forEach((c) => c.addEventListener('dragstart', (e) => e.dataTransfer.setData('text', c.dataset.i)));
+    document.querySelectorAll('.col').forEach((c) => {
+      c.addEventListener('dragover', (e) => { e.preventDefault(); c.classList.add('over'); });
+      c.addEventListener('dragleave', () => c.classList.remove('over'));
+      c.addEventListener('drop', (e) => { e.preventDefault(); const i = +e.dataTransfer.getData('text'); people[i].st = c.dataset.k; drawK(); });
+    });
+  };
+  drawK();
+  // 13 + 14 טבלאות
+  const tableHtml = (urg) => `<table><thead><tr><th>שם</th><th>טלפון</th><th>סכום</th><th>סוג</th><th>מצב</th><th>מעקב הבא</th></tr></thead><tbody>
+    ${people.concat(people.slice(0, 3)).map((p) => `<tr class="${urg ? 'u-' + p.u : ''}"><td><b>${p.n}</b></td><td>${p.ph}</td><td>${money(p.amt)}</td><td>${p.src}</td><td><span class="badge ${ST[p.st][1]}">${ST[p.st][0]}</span></td><td>${p.next}</td></tr>`).join('')}</tbody></table>`;
+  $('#denseTable').innerHTML = tableHtml(false); $('#urgTable').innerHTML = tableHtml(true);
+  document.querySelectorAll('#dens button').forEach((b) => (b.onclick = () => { document.querySelectorAll('#dens button').forEach((x) => x.classList.toggle('on', x === b)); $('#denseTable table').classList.toggle('dense', b.dataset.d === '1'); }));
+  // 15
+  document.querySelectorAll('#stabs button').forEach((b) => (b.onclick = () => document.querySelectorAll('#stabs button').forEach((x) => x.classList.toggle('on', x === b))));
+  // 16 גרפים
+  function drawCharts() {
+    const css = getComputedStyle(document.body), P = css.getPropertyValue('--primary').trim(), M = css.getPropertyValue('--muted').trim(), B = css.getPropertyValue('--border').trim();
+    const months = [['תמוז', 70, 52], ['אב', 64, 50], ['אלול', 88, 61], ['תשרי', 59, 44], ['חשוון', 77, 58], ['כסלו', 84, 57]];
+    const W = 460, H = 200, T = 12, max = 100, bw = 26, gap = (W - 40) / months.length;
+    let svg = `<svg class="bars" viewBox="0 ${-T} ${W} ${H + 24 + T}" width="100%" role="img" aria-label="גרף חזרות מול הסדרות">`;
+    [0, 25, 50, 75, 100].forEach((v) => { const y = H - (v / max) * H; svg += `<line x1="0" x2="${W - 30}" y1="${y}" y2="${y}" stroke="${B}"/><text x="${W - 24}" y="${y + 4}" text-anchor="start">${v}</text>`; });
+    // מימין לשמאל: החודש הראשון בצד ימין
+    months.forEach(([m, a, b], i) => { const x = W - 40 - (i + 1) * gap + (gap - 2 * bw - 3) / 2; svg += `<rect x="${x + bw + 3}" y="${H - (a / max) * H}" width="${bw}" height="${(a / max) * H}" rx="3" fill="${M}" opacity=".45"><title>${m}: חזרו ${a}</title></rect>
+      <rect x="${x}" y="${H - (b / max) * H}" width="${bw}" height="${(b / max) * H}" rx="3" fill="${P}"><title>${m}: הוסדרו ${b}</title></rect><text x="${x + bw}" y="${H + 16}" text-anchor="middle">${m}</text>`; });
+    $('#barChart').innerHTML = svg + '</svg>';
+    const hb = (rows) => rows.map(([l, v]) => `<div class="hbar"><span>${l}</span><div class="track"><div class="fill" style="width:${v}%"></div></div><b>${v}%</b></div>`).join('');
+    $('#hbars1').innerHTML = hb([['חזרות ישיבה', 77], ['חזרות ת״ת', 61], ['חזרות תרומות', 64]]);
+    $('#hbars2').innerHTML = hb([['הרשי רוטנברג', 72], ['יענקי וייסמן', 63]]);
+  }
+  // 17
+  setTimeout(() => ($('#prog').style.width = '68%'), 400);
+  // 18 ציר זמן
+  const tl = [['#16a34a', '✓', 'עדכן אמצעי תשלום – התיק הועבר ל"ממתין"', 'ח׳ כסלו · 16:05 · הרשי'], ['#d97706', '☎', 'לחץ לעבור למשרד', 'ח׳ כסלו · 16:02'], ['#64748b', '📞', 'תזכורת אוטומטית – לא ענה', 'ח׳ כסלו · 11:30'],
+    ['#2563eb', '🎙', 'השאיר הודעה: "קיבלתי, הכרטיס הוחלף, אעביר פרטים מחר"', 'א׳ כסלו · 10:13'], ['#2563eb', '📞', 'נשלחה הודעה קולית – שמע הכל', 'א׳ כסלו · 10:12'], ['#dc2626', '!', 'חזרה הוראת קבע – שכר לימוד 300 ₪ (אין כיסוי)', 'כ״ט חשוון · ייבוא קובץ']];
+  $('#timeline').innerHTML = tl.map(([c, i, t, w]) => `<div class="tl"><span class="dot" style="background:${c}">${i}</span><div>${t}</div><div class="when">${w}</div></div>`).join('');
+  // 20 נגן (הדמיה)
+  const words = 'שלום, קיבלתי את ההודעה. הכרטיס שלי הוחלף בחודש שעבר, אני אעביר את הפרטים החדשים למשרד מחר בבוקר. תודה רבה.'.split(' ');
+  $('#transcript').innerHTML = words.map((w) => `<span>${w}</span>`).join(' ');
+  $('#wave').innerHTML = Array.from({ length: 60 }, (_, i) => `<span style="height:${10 + Math.round(Math.abs(Math.sin(i * 0.7) * 26 + Math.sin(i * 1.9) * 8))}px"></span>`).join('');
+  let pos = 0, timer = null, speed = 1; const total = 18;
+  const paintP = () => {
+    const f = pos / total; const bars = document.querySelectorAll('#wave span'); bars.forEach((b, i) => b.classList.toggle('on', i / bars.length <= f));
+    document.querySelectorAll('#transcript span').forEach((s, i) => s.classList.toggle('said', i / words.length <= f && pos > 0));
+    const fmt = (s) => `0:${String(Math.floor(s)).padStart(2, '0')}`; $('#ptime').textContent = `${fmt(pos)} / ${fmt(total)}`;
+  };
+  const stop = () => { clearInterval(timer); timer = null; $('#playBtn').textContent = '▶'; };
+  $('#playBtn').onclick = () => { if (timer) return stop(); if (pos >= total) pos = 0; $('#playBtn').textContent = '⏸'; timer = setInterval(() => { pos = Math.min(total, pos + 0.1 * speed); paintP(); if (pos >= total) stop(); }, 100); };
+  $('#wave').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); pos = total * ((r.right - e.clientX) / r.width); paintP(); };
+  document.querySelectorAll('#speeds button').forEach((b) => (b.onclick = () => { speed = +b.dataset.s; document.querySelectorAll('#speeds button').forEach((x) => x.classList.toggle('on', x === b)); }));
+  paintP();
+  // 22 תוויות
+  const LB = [['דחוף', '#dc2626'], ['ביקש לחזור', '#d97706'], ['שילם', '#16a34a'], ['כרטיס חדש', '#2563eb'], ['לא רלוונטי', '#64748b']];
+  $('#labels').innerHTML = LB.map(([l, c], i) => `<span class="lbl ${i === 1 ? 'on' : ''}" data-c="${c}" ${i === 1 ? `style="background:${c}"` : ''}>${l}</span>`).join('');
+  document.querySelectorAll('.lbl').forEach((l) => (l.onclick = () => { l.classList.toggle('on'); l.style.background = l.classList.contains('on') ? l.dataset.c : ''; }));
+  // 23 ברכה לפי השעה
+  const h = new Date().getHours(); $('#greet').textContent = `${h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : 'ערב טוב'}, שמואל 👋`;
+  // 25
+  $('#saveDemo').onclick = () => { const s = $('#saved'); s.classList.remove('show'); void s.offsetWidth; s.classList.add('show'); setTimeout(() => s.classList.remove('show'), 1800); };
+  $('#slideBtn').onclick = () => $('#slide').classList.add('show'); $('#slideClose').onclick = () => $('#slide').classList.remove('show');
+  // 28 הדפסה
+  $('#printBtn').onclick = () => { const w = window.open('', '_blank'); if (!w) return; w.document.write(`<html dir="rtl" lang="he"><head><meta charset="utf-8"><title>דוח לדוגמה</title><style>${[...document.styleSheets].map((s) => { try { return [...s.cssRules].map((r) => r.cssText).join('\n'); } catch (_) { return ''; } }).join('\n')} body{background:#fff}.paper{box-shadow:none}</style></head><body>${$('#paper').outerHTML}</body></html>`); w.document.close(); setTimeout(() => w.print(), 400); };
+
+  let t0 = 'current'; try { t0 = localStorage.getItem('pvTheme') || 'current'; } catch (_) {}
+  setTheme(THEMES[t0] ? t0 : 'current'); summary();
+})();
+</script>
+</body>
+</html>
