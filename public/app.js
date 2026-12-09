@@ -330,7 +330,8 @@ function startPopups() {
     try {
       const r = await api('GET', '/api/popups?after=' + popupLast);
       // כשההתראה של Windows פעילה והאתר ברקע – מספיקה ההתראה של Windows (שלא יקפוץ פעמיים)
-      if (popupLast && r.cfg.enabled && !(pushActive && document.hidden)) r.items.forEach((it) => showPopup(it, r.cfg));
+      // במחשב שבו הופעלה התראת Windows – רק היא קופצת (לא שני חלונות על אותה הודעה)
+      if (popupLast && r.cfg.enabled && !pushActive) r.items.forEach((it) => showPopup(it, r.cfg));
       popupLast = r.last || popupLast;
     } catch (_) { /* */ }
   };
@@ -1881,6 +1882,8 @@ function voiceLayoutDialog(saved, onSave) {
   m.querySelector('#ok').onclick = async () => { try { await api('PUT', '/api/settings', { voice_layout: JSON.stringify(lay) }); m.remove(); toast('הסידור נשמר'); onSave(); } catch (e) { toast(e.message, true); } };
 }
 async function renderVoice() {
+  // לחיצה על התראה: #/voice?q=<טלפון> – פותח את מסך ההודעות מסונן לאותו אדם
+  { const m = location.hash.match(/\?q=([^&]*)/); if (m) { Object.assign(state, { vq: decodeURIComponent(m[1]), vst: '', vls: '', vtr: '', vdg: '', vsr: '', vh: '', vfrom: '', vto: '' }); history.replaceState(null, '', '#/voice'); } }
   const [d, unk] = await Promise.all([api('GET', '/api/voice'), api('GET', '/api/voice/unknown').catch(() => []), loadSources()]);
   const unkOpen = (unk || []).filter((m) => !m.handled);
   const connected = d.status.state !== 'not_configured';
@@ -2137,7 +2140,7 @@ async function renderPerson(id) {
         <td class="small">${esc(c.assignee || '—')}</td><td class="small nowrap">${c.next_followup_date ? fdate(c.next_followup_date) : '—'}</td><td><a class="btn sm" href="#/case/${e.case_id}">לתיק</a></td></tr>`; }).join('')}
       ${d.events.length ? `<tr><td colspan="3"><strong>סה"כ פתוח</strong></td><td class="num"><strong>${money(d.events.filter((e) => e.status !== 'resolved').reduce((x, e) => x + (e.amount || 0), 0))}</strong></td><td colspan="5"></td></tr>` : ''}
     </tbody></table></div></div>
-    <div class="card"><h2>הודעות קוליות שקיבל (${d.voice.length})</h2>${d.voice.length ? `<div class="table-wrap"><table><thead><tr><th>מתי</th><th>סוג</th><th>טלפון</th><th>מצב</th><th>הקשה</th><th>הקלטה</th><th>תמלול</th></tr></thead><tbody>
+    <div class="card"><h2>פירוט הודעות קוליות (${d.voice.length})</h2><p class="small muted" style="margin-top:-6px">ההודעות שנשלחו אליו, ובכל שורה – גם מה שהוא השאיר בתגובה (הקלטה ותמלול).</p>${d.voice.length ? `<div class="table-wrap"><table><thead><tr><th>מתי</th><th>סוג</th><th>טלפון</th><th>מצב</th><th>הקשה</th><th>הקלטה</th><th>תמלול</th></tr></thead><tbody>
       ${d.voice.map((v) => `<tr><td class="small nowrap">${fdate(v.created_at)}</td><td class="small">${esc(v.source_name || '')}</td><td><span class="ltr">${esc(v.phone)}</span></td><td><span class="badge ${VOICE_CLS[v.status] || ''}">${esc(VOICE_ST[v.status] || v.status)}</span>${listenBadge(v)}</td>
         <td class="small">${esc(DIG[v.digit_pressed] || '')}</td><td>${v.recording_url || v.local_file ? `<audio controls preload="none" src="/api/voice/${v.id}/recording" style="height:32px;max-width:200px"></audio>` : ''}</td><td class="small" style="max-width:320px">${transcriptCell(v, 'call')}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">לא נשלחו הודעות</div>'}</div>
     <div class="card"><h2>כל מה שנעשה – מכל המטפלים</h2>${d.actions.length ? `<ul class="timeline">${d.actions.map((a) => `<li class="${ACTION_TYPES[a.type] ? '' : 'sys'}">

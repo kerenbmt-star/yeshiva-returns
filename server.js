@@ -1283,7 +1283,7 @@ app.get('/api/popups', (req, res) => {
     const name = (row && row.full_name) || (row ? 'מספר לא מזוהה (' + (row.phone || '') + ')' : '');
     const tr = row && row.transcript ? `"${row.transcript}"` : (row && row.transcript_status === 'pending' ? '(התמלול בהכנה)' : '');
     const fillP = (x) => String(x).replace(/\[שם\]/g, name).replace(/\[טלפון\]/g, (row && row.phone) || '').replace(/\[תמלול\]/g, tr).trim();
-    return { id: n.id, title: fillP(cfg.title), text: fillP(cfg.text) || n.message, link: n.case_id ? `#/case/${n.case_id}` : '#/voice' };
+    return { id: n.id, title: fillP(cfg.title), text: fillP(cfg.text) || n.message, link: `#/voice?q=${encodeURIComponent((row && row.phone) || '')}` };
   });
   res.json({ last: rows.length ? rows[rows.length - 1].id : after, items, cfg });
 });
