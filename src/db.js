@@ -360,3 +360,5 @@ function numSetting(key, def, min = -Infinity, max = Infinity) { const n = parse
 module.exports = { db, DB_PATH, DATA_DIR, STATUSES, OPEN_STATUSES, getSetting, setSetting, now, today, heDate, numSetting };
 // שם השולח של כל המיילים
 if (getSetting('email_from_name_v1') !== '1') { setSetting('email_from_name', 'מערכת ניהול חזרות הו"ק ישיבת נתיבות שלום סלונים'); setSetting('email_from_name_v1', '1'); }
+// הסגנון שהמנהל בחר ואישר: "לוח בקרה מקצועי" (אפשר לשנות בהגדרות ← עיצוב)
+if (getSetting('ui_theme_v1') !== '1') { setSetting('ui_theme', 'pro'); setSetting('ui_theme_v1', '1'); }
