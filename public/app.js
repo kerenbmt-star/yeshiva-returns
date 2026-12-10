@@ -183,17 +183,32 @@ function notifLabel(n) {
   if (n.case_id) return 'לתיק';
   return { '#/voice': 'להודעות הקוליות', '#/today': 'להיום שלי', '#/control': 'למסך הבקרה' }[notifLink(n)] || 'לדף';
 }
+// ---------- חלון ההתראות של הפעמון: צר וצפוף, נפתח מתחת לפעמון ----------
+const NOTIF_KIND = { followup_due: ['📅', 'מועד מעקב'], stale: ['⏳', 'לא טופל'], assigned: ['👤', 'שיוך'], morning: ['☀️', 'בוקר'], nudge: ['⏰', 'תזכורת'], urgent: ['❗', 'דחוף'], escalation: ['🔺', 'הסלמה'],
+  weekly: ['📊', 'סיכום שבועי'], dashboard: ['📊', 'דשבורד יומי'], voice: ['📞', 'שיחה'], voicemail: ['🎙️', 'הודעה קולית'], import: ['📥', 'תיקים חדשים'], cancel: ['✋', 'בקשת ביטול'] };
+function timeAgo(s) {
+  const t = new Date(String(s).replace(' ', 'T')).getTime(); if (!t) return '';
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return 'עכשיו'; if (m < 60) return `לפני ${m} דק׳`; const h = Math.round(m / 60); if (h < 24) return `לפני ${h} שע׳`;
+  const d = Math.round(h / 24); return d === 1 ? 'אתמול' : d < 7 ? `לפני ${d} ימים` : fdate(s);
+}
 async function showNotifications() {
+  const old = document.getElementById('notifPanel'); if (old) { old.remove(); return; }
   const rows = await api('GET', '/api/notifications');
-  const KIND = { followup_due: 'מועד מעקב', stale: 'לא טופל', assigned: 'שיוך', morning: 'בוקר', nudge: 'תזכורת', urgent: 'דחוף', escalation: 'הסלמה', weekly: 'סיכום שבועי', dashboard: 'דשבורד יומי', voice: 'הודעה קולית', import: 'תיקים חדשים', cancel: 'בקשת ביטול' };
-  const m = modal(`<h2>תזכורות</h2>
-    ${rows.length ? `<ul class="timeline">${rows.map((n) => { const href = notifLink(n); return `<li class="${n.read_at ? 'sys' : ''} ${href ? 'notif-link' : ''}" ${href ? `data-href="${href}"` : ''}>
-      <div class="meta">${fdate(n.created_at)}<div class="kind">${esc(KIND[n.kind] || n.kind)}${n.read_at ? '' : ' • חדש'}</div></div>
-      <div class="txt">${esc(n.message)} ${href ? `<a href="${href}" data-close>${esc(notifLabel(n))} ←</a>` : ''}</div></li>`; }).join('')}</ul>`
-      : '<div class="empty">אין תזכורות</div>'}
-    <div class="modal-actions"><button class="btn" data-close>סגירה</button></div>`, 'wide');
-  m.querySelectorAll('a[data-close]').forEach((a) => a.addEventListener('click', (e) => { e.stopPropagation(); m.remove(); }));
-  m.querySelectorAll('li[data-href]').forEach((li) => li.addEventListener('click', () => { m.remove(); location.hash = li.dataset.href; }));
+  const el = document.createElement('div'); el.id = 'notifPanel'; el.className = 'np';
+  const unread = rows.filter((n) => !n.read_at).length;
+  el.innerHTML = `<div class="np-head"><b>התראות</b>${unread ? `<span class="np-cnt">${unread} חדשות</span>` : ''}<button type="button" class="np-x" title="סגירה">✕</button></div>
+    <div class="np-list">${rows.length ? rows.slice(0, 120).map((n) => { const href = notifLink(n); const [ic, kn] = NOTIF_KIND[n.kind] || ['🔔', n.kind];
+      return `<div class="np-row ${n.read_at ? '' : 'unread'} ${href ? 'np-link' : ''}" ${href ? `data-href="${href}"` : ''} title="${esc(kn)}">
+        <span class="np-ic">${ic}</span><div class="np-body"><div class="np-msg">${esc(n.message)}</div><div class="np-meta">${esc(kn)} · ${timeAgo(n.created_at)}</div></div></div>`; }).join('')
+      : '<div class="np-empty">אין התראות 🎉</div>'}</div>`;
+  document.body.appendChild(el);
+  const close = () => { el.remove(); document.removeEventListener('mousedown', outside, true); document.removeEventListener('keydown', esc_); };
+  const outside = (e) => { if (!el.contains(e.target) && !e.target.closest('#bell')) close(); };
+  const esc_ = (e) => { if (e.key === 'Escape') close(); };
+  setTimeout(() => { document.addEventListener('mousedown', outside, true); document.addEventListener('keydown', esc_); }, 0);
+  el.querySelector('.np-x').onclick = close;
+  el.querySelectorAll('.np-row[data-href]').forEach((r) => (r.onclick = () => { close(); location.hash = r.dataset.href; }));
   // פתיחת החלון = קריאה. מסמנים הכל כנקרא אוטומטית ומורידים את המספר מהפעמון
   const unreadIds = rows.filter((n) => !n.read_at).map((n) => n.id);
   if (unreadIds.length) { api('POST', '/api/notifications/read', { ids: unreadIds }).then(() => { const dot = document.querySelector('#bell .dot'); if (dot) dot.remove(); }).catch(() => {}); }
