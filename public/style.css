@@ -304,3 +304,122 @@ input[type=color] { width: 60px; height: 34px; padding: 2px; }
 .vf-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .vchip { cursor: pointer; border: 1px solid transparent; }
 .vchip.on { outline: 2px solid var(--primary, #1d4ed8); outline-offset: 1px; font-weight: 700; }
+
+/* ================= ערכות עיצוב (הגדרות ← 🎨 עיצוב) ================= */
+/* לוח בקרה מקצועי */
+html[data-theme="pro"] {
+  --bg: #e9eef4; --surface: #ffffff; --surface-2: #f1f4f8; --border: #d3dbe6; --text: #0f172a; --muted: #56657b;
+  --primary: #0b3b8c; --primary-hover: #082d6b; --primary-soft: #e1e9f7; --radius: 8px;
+  --shadow: 0 1px 2px rgba(15, 23, 42, .08), 0 2px 6px rgba(15, 23, 42, .05);
+}
+html[data-theme="pro"] .topbar { background: #0f2747; border-bottom-color: #0f2747; color: #fff; }
+html[data-theme="pro"] .topbar .brand, html[data-theme="pro"] .topbar .brand small, html[data-theme="pro"] .topbar .user-box, html[data-theme="pro"] .topbar .user-box .muted { color: #dbe6f5; }
+html[data-theme="pro"] .topbar .brand { color: #fff; }
+html[data-theme="pro"] .nav a { color: #b9c8dd; }
+html[data-theme="pro"] .nav a:hover { background: rgba(255,255,255,.08); color: #fff; }
+html[data-theme="pro"] .nav a.active { background: #ffffff; color: #0f2747; }
+html[data-theme="pro"] .topbar .btn { background: transparent; color: #dbe6f5; border-color: rgba(255,255,255,.25); }
+html[data-theme="pro"] .topbar .bell { color: #fff; }
+html[data-theme="pro"] .stat { background: var(--surface); border-inline-start: 4px solid var(--primary); }
+html[data-theme="pro"] .stat .v { font-size: 26px; color: #0f2747; }
+html[data-theme="pro"] th { background: #e8edf4; color: #334155; }
+html[data-theme="pro"] .card h2 { color: #0f2747; }
+/* משרד תורני מכובד */
+html[data-theme="torah"] { --bg: #f6f3ec; --surface: #fffdf8; --surface-2: #faf6ec; --border: #e3dccb; --text: #1f2a3d; --muted: #6b6f7a; --primary: #1e3a5f; --primary-hover: #162c48; --primary-soft: #e9eef5; --radius: 6px; --shadow: none; }
+html[data-theme="torah"] h1, html[data-theme="torah"] h2, html[data-theme="torah"] .brand { font-family: 'Frank Ruhl Libre', David, serif; }
+html[data-theme="torah"] .topbar { border-bottom: 2px solid #b8860b; }
+/* נקי ואוורירי */
+html[data-theme="clean"] { --bg: #ffffff; --surface: #ffffff; --surface-2: #f7f9fb; --border: #eef0f3; --primary: #0f766e; --primary-hover: #0b5d57; --primary-soft: #e6f4f2; --radius: 14px; --shadow: 0 6px 24px rgba(15,23,42,.06); }
+html[data-theme="clean"] .card { border-color: transparent; }
+/* חם וידידותי */
+html[data-theme="warm"] { --bg: #faf6ef; --surface: #fffdf9; --surface-2: #fbf6ee; --border: #efe5d4; --text: #3b3226; --muted: #8b7f6d; --primary: #3a86b4; --primary-hover: #2e6d93; --primary-soft: #e3f0f8; --radius: 18px; --shadow: 0 4px 14px rgba(120,90,40,.08); }
+/* מצב כהה */
+html[data-theme="dark"] { --bg: #0f172a; --surface: #1e293b; --surface-2: #172033; --border: #334155; --text: #e5e7eb; --muted: #94a3b8; --primary: #3b82f6; --primary-hover: #2563eb; --primary-soft: #1e3a5f;
+  --danger-soft: #3b1d1d; --ok-soft: #14301f; --warn-soft: #3a2a10; --info-soft: #1d2a45; --gray-soft: #273244; --shadow: none; color-scheme: dark; }
+html[data-theme="dark"] input, html[data-theme="dark"] select, html[data-theme="dark"] textarea { background: #0f172a; border-color: #334155; color: #e5e7eb; }
+html[data-theme="dark"] .notice { color: #e5e7eb; }
+
+/* ================= צפיפות טבלאות (13) ================= */
+body.dense th, body.dense td { padding: 4px 10px; font-size: 13.5px; }
+body.dense .table-wrap .btn.sm { padding: 2px 8px; }
+.dens-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; vertical-align: middle; }
+.dens-seg button { border: 0; background: var(--surface); padding: 4px 10px; cursor: pointer; font-size: 13px; color: var(--muted); }
+.dens-seg button.on { background: var(--primary); color: #fff; }
+
+/* ================= אנימציות (25) ================= */
+html:not(.no-anim) .modal { animation: mSlide .28s cubic-bezier(.2,.9,.3,1); }
+html:not(.no-anim) .modal-bg { animation: mFade .2s ease; }
+@keyframes mSlide { from { transform: translateY(18px) scale(.98); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes mFade { from { opacity: 0; } to { opacity: 1; } }
+#toast.ok-anim::before { content: '✓'; display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: #16a34a; color: #fff; align-items: center; justify-content: center; margin-inline-end: 8px; font-weight: 700; }
+html:not(.no-anim) #toast.ok-anim { animation: tPop .35s cubic-bezier(.2,1.6,.4,1); }
+@keyframes tPop { from { transform: translateX(-50%) scale(.7); opacity: 0; } to { transform: translateX(-50%); opacity: 1; } }
+html:not(.no-anim) .card { animation: cIn .25s ease both; }
+@keyframes cIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* ================= אייקונים (26) ================= */
+.svgi { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; flex-shrink: 0; }
+.nav a .svgi { margin-inline-end: 5px; opacity: .85; }
+.set-nav button .svgi { margin-inline-end: 6px; color: var(--primary); }
+
+/* ================= תאריך עברי ופרשה בראש המסך (24) ================= */
+.heb-chip { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.2; padding: 4px 12px; border-radius: 10px; background: var(--primary-soft); color: var(--text); white-space: nowrap; }
+.heb-chip b { font-size: 14px; } .heb-chip span { font-size: 11.5px; color: var(--muted); }
+html[data-theme="pro"] .heb-chip { background: rgba(255,255,255,.1); color: #fff; } html[data-theme="pro"] .heb-chip span { color: #b9c8dd; }
+@media (max-width: 1100px) { .heb-chip { display: none; } }
+
+/* ================= גרפים במסך הבקרה (16) ================= */
+.charts-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 14px; }
+.chartbox { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; }
+.ctl-bars text { font-size: 11px; fill: var(--muted); font-family: inherit; }
+.hbar { display: grid; grid-template-columns: 120px 1fr 44px; gap: 8px; align-items: center; margin: 7px 0; font-size: 14px; }
+.hbar .track { height: 12px; background: var(--border); border-radius: 999px; overflow: hidden; }
+.hbar .fill { height: 100%; background: var(--primary); border-radius: 999px; }
+.legend { display: flex; gap: 14px; font-size: 13px; margin-top: 4px; color: var(--muted); }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: middle; margin-inline-end: 4px; }
+@media (max-width: 900px) { .charts-grid { grid-template-columns: 1fr; } }
+
+/* ================= נגן הקלטות (20) ================= */
+.vplayer { display: inline-flex; align-items: center; gap: 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px 4px 6px; min-width: 250px; max-width: 320px; }
+.vp-play { width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--primary); color: #fff; cursor: pointer; font-size: 13px; flex-shrink: 0; }
+.vp-wave { flex: 1; display: flex; align-items: center; gap: 2px; height: 30px; cursor: pointer; min-width: 90px; }
+.vp-wave span { flex: 1; background: var(--border); border-radius: 2px; transition: background .12s; }
+.vp-wave span.on { background: var(--primary); }
+.vp-time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vp-speed { border: 1px solid var(--border); background: var(--surface); border-radius: 6px; font-size: 11.5px; padding: 1px 6px; cursor: pointer; }
+.vp-dl { font-size: 13px; color: var(--muted); }
+.tr-text .w { border-radius: 3px; transition: background .2s; }
+.tr-text .w.said { background: var(--primary-soft); color: var(--text); }
+
+/* ================= מסך כניסה (27) ================= */
+.login-wrap { background: linear-gradient(140deg, var(--primary) 0%, #0b1f44 100%); position: relative; overflow: hidden; }
+.login-wrap::before { content: ''; position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.09) 1px, transparent 1px); background-size: 20px 20px; pointer-events: none; }
+.login-wrap .login { position: relative; border: 0; box-shadow: 0 24px 60px rgba(0,0,0,.35); border-radius: 18px; padding: 28px 26px; }
+.login-logo { width: 72px; height: 72px; margin: 0 auto 10px; border-radius: 18px; background: var(--primary-soft); display: flex; align-items: center; justify-content: center; }
+.login-logo img { width: 52px; height: 52px; object-fit: contain; }
+
+/* ================= דוח PDF מעוצב (28) ================= */
+.rep-head2 { display: flex; gap: 14px; align-items: center; border-bottom: 3px solid var(--primary); padding-bottom: 10px; margin-bottom: 14px; }
+.rep-logo { width: 52px; height: 52px; object-fit: contain; border-radius: 10px; background: var(--primary-soft); padding: 4px; }
+.rep-head2 h1 { margin: 0; color: var(--primary); }
+.rep-head2 p { margin: 2px 0 0; color: var(--muted); }
+@media print {
+  .heb-chip { display: none !important; }
+  .rep-head2, .rep-table th, .stat { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .rep-table th { background: #eef2f7 !important; color: #334155; }
+  .card { animation: none !important; }
+}
+
+.brand .heb-d { font-weight: 700; color: var(--text); }
+html[data-theme="pro"] .brand .heb-d { color: #fff; }
+.nav a { padding: 8px 11px; }
+/* התפריט העליון נכנס במלואו גם עם אייקונים */
+.topbar { gap: 14px; padding: 0 16px; }
+.nav { gap: 2px; }
+.nav a { padding: 7px 9px; font-size: 14.5px; }
+.brand { max-width: 300px; }
+.brand small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-box { gap: 8px; }
+@media (max-width: 1560px) { .nav a .svgi { display: none; } }
+@media (max-width: 1560px) { .user-box .muted { display: none; } }
+@media (max-width: 1350px) { .brand small { display: none; } .brand { font-size: 15px; } .nav a { padding: 7px 7px; font-size: 13.5px; } .user-box > .small { display: none; } }

@@ -54,7 +54,7 @@ const userName = (id) => (id ? (db.prepare('SELECT full_name FROM users WHERE id
 app.get('/api/me', (req, res) => {
   const hasAdmin = !!db.prepare("SELECT 1 FROM users WHERE role='admin' AND password_hash IS NOT NULL").get();
   const user = req.user ? { ...req.user, permissions_json: undefined, perms: auth.perms(req.user), canResetPw: ['code', 'google'].includes(req.user.session_via) } : null;
-  res.json({ user, needsSetup: !hasAdmin, orgName: getSetting('org_name'), tabIcons: (() => { try { return JSON.parse(getSetting('tab_icons') || '{}'); } catch (_) { return {}; } })(), hasFavicon: !!getSetting('favicon_data'), hebToday: require('./src/calendar').hebDate(new Date()), sendBlock: require('./src/calendar').status(), prefs: { hebDates: getSetting('show_hebrew_dates') !== '0', accent: getSetting('accent_color') || '', adminHome: getSetting('admin_home') || 'control' } });
+  res.json({ user, needsSetup: !hasAdmin, orgName: getSetting('org_name'), tabIcons: (() => { try { return JSON.parse(getSetting('tab_icons') || '{}'); } catch (_) { return {}; } })(), hasFavicon: !!getSetting('favicon_data'), hebToday: require('./src/calendar').hebDate(new Date()), sendBlock: require('./src/calendar').status(), prefs: { hebDates: getSetting('show_hebrew_dates') !== '0', accent: getSetting('accent_color') || '', adminHome: getSetting('admin_home') || 'control', theme: getSetting('ui_theme') || '', zoom: getSetting('ui_zoom') || '', anim: getSetting('ui_anim') !== '0', icons: getSetting('ui_icons') !== '0' }, heb: require('./src/calendar').hebInfo ? require('./src/calendar').hebInfo() : null });
 });
 
 app.post('/api/setup', (req, res) => {
@@ -201,6 +201,33 @@ app.all('/api/yemot/ivr', express.urlencoded({ extended: false }), (req, res) =>
 });
 
 // סמל המערכת בכרטיסיית הדפדפן (מועלה בהגדרות)
+// ---------- התקנה כאפליקציה (PWA): קובץ manifest ואייקונים בגדלים שהדפדפן צריך ----------
+const appIconCache = new Map();
+app.get(/^\/app-icon-(192|512)\.png$/, async (req, res) => {
+  const size = +req.params[0];
+  const d = getSetting('favicon_data') || '';
+  const key = size + '|' + d.length + '|' + d.slice(-40);
+  try {
+    if (!appIconCache.has(key)) {
+      const m = d.match(/^data:([^;]+);base64,(.+)$/);
+      const src = m ? Buffer.from(m[2], 'base64') : fs.readFileSync(path.join(__dirname, 'public', 'favicon.svg'));
+      const inner = Math.round(size * 0.78);
+      const img = await require('sharp')(src, { density: 300 }).resize(inner, inner, { fit: 'contain', background: { r: 255, g: 255, b: 255, alpha: 0 } }).png().toBuffer();
+      const out = await require('sharp')({ create: { width: size, height: size, channels: 4, background: { r: 255, g: 255, b: 255, alpha: 1 } } })
+        .composite([{ input: img, gravity: 'center' }]).png().toBuffer();
+      appIconCache.clear(); appIconCache.set(key, out);
+    }
+    res.set('Cache-Control', 'public, max-age=3600').type('image/png').send(appIconCache.get(key));
+  } catch (e) { console.error('[app-icon]', e.message); res.status(404).end(); }
+});
+app.get('/manifest.webmanifest', (req, res) => {
+  const name = getSetting('org_name') || 'ניהול החזרות';
+  res.type('application/manifest+json').send(JSON.stringify({
+    name: `${name} – ניהול החזרות הוראות קבע`, short_name: 'חזרות הו"ק', lang: 'he', dir: 'rtl', start_url: '/#/', scope: '/', display: 'standalone',
+    background_color: '#ffffff', theme_color: '#0f2747',
+    icons: [{ src: '/app-icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' }, { src: '/app-icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' }],
+  }));
+});
 app.get('/favicon.ico', (req, res) => {
   const d = getSetting('favicon_data');
   const m = d && d.match(/^data:([^;]+);base64,(.+)$/);
@@ -1469,7 +1496,7 @@ app.get('/api/imports', (req, res) => {
 
 // ---------- הגדרות ----------
 const TEXT_KEYS = Object.keys(MSG.DEFAULTS);
-const SETTING_KEYS = [...TEXT_KEYS, 'call_ring_seconds', 'record_max_seconds', 'mail_vm_wait_minutes', 'popup_who', 'same_number_gap_minutes', 'unanswered_after_minutes', 'friday_stop_hour', 'work_days', 'outcome_no_answer_days', 'outcome_no_answer_tries', 'outcome_promised_check_days', 'outcome_waiting_after_days', 'outcome_method_check_days', 'outcome_cancel_days', 'backup_keep', 'push_enabled', 'popup_enabled', 'popup_sound', 'popup_seconds', 'popup_title', 'popup_text', 'voice_layout', 'mail_mute_until', 'mail_subject_voicemail', 'mail_design_voicemail', 'mail_design_worker', 'mail_design_admin', 'mail_design_contact', 'mail_style', 'mail_font', 'mail_font_size', 'mail_color', 'mail_bg', 'mail_header_title', 'mail_header_sub', 'mail_logo', 'mail_footer', 'mail_footer_note', 'mail_buttons', 'mail_test_mode', 'mail_daily_limit', 'mail_shabbat', 'mail_weekly_day', 'mail_worker_alert_days', 'mail_worker_alert_min', 'mail_contact_reminder_days', 'mail_contact_reminder_max', 'mail_contact_expiry_days', 'mail_morning', 'mail_nudge', 'mail_urgent', 'mail_stale', 'mail_new_case', 'mail_callback', 'mail_admin_daily', 'mail_weekly', 'mail_escalation', 'mail_worker_alert', 'mail_failures', 'mail_contact_return', 'mail_contact_reminder', 'mail_contact_expiry', 'mail_contact_return_subject', 'mail_contact_return_body', 'mail_contact_reminder_subject', 'mail_contact_reminder_body', 'mail_contact_expiry_subject', 'mail_contact_expiry_body', 'email_from_name', 'gas_url', 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
+const SETTING_KEYS = [...TEXT_KEYS, 'ui_theme', 'ui_zoom', 'ui_anim', 'ui_icons', 'call_ring_seconds', 'record_max_seconds', 'mail_vm_wait_minutes', 'popup_who', 'same_number_gap_minutes', 'unanswered_after_minutes', 'friday_stop_hour', 'work_days', 'outcome_no_answer_days', 'outcome_no_answer_tries', 'outcome_promised_check_days', 'outcome_waiting_after_days', 'outcome_method_check_days', 'outcome_cancel_days', 'backup_keep', 'push_enabled', 'popup_enabled', 'popup_sound', 'popup_seconds', 'popup_title', 'popup_text', 'voice_layout', 'mail_mute_until', 'mail_subject_voicemail', 'mail_design_voicemail', 'mail_design_worker', 'mail_design_admin', 'mail_design_contact', 'mail_style', 'mail_font', 'mail_font_size', 'mail_color', 'mail_bg', 'mail_header_title', 'mail_header_sub', 'mail_logo', 'mail_footer', 'mail_footer_note', 'mail_buttons', 'mail_test_mode', 'mail_daily_limit', 'mail_shabbat', 'mail_weekly_day', 'mail_worker_alert_days', 'mail_worker_alert_min', 'mail_contact_reminder_days', 'mail_contact_reminder_max', 'mail_contact_expiry_days', 'mail_morning', 'mail_nudge', 'mail_urgent', 'mail_stale', 'mail_new_case', 'mail_callback', 'mail_admin_daily', 'mail_weekly', 'mail_escalation', 'mail_worker_alert', 'mail_failures', 'mail_contact_return', 'mail_contact_reminder', 'mail_contact_expiry', 'mail_contact_return_subject', 'mail_contact_return_body', 'mail_contact_reminder_subject', 'mail_contact_reminder_body', 'mail_contact_expiry_subject', 'mail_contact_expiry_body', 'email_from_name', 'gas_url', 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
   'office_phone', 'part_pause', 'show_hebrew_dates', 'accent_color', 'admin_home', 'session_days', 'daily_call_limit', 'retry_unanswered_hours', 'retry_unanswered_max', 'min_days_between_auto', 'warm_check', 'callback_same_minutes', 'google_client_id', 'shabbat_stop_minutes', 'shabbat_resume', 'block_chol_hamoed', 'block_tisha_bav', 'tts_rate', 'tts_voice', 'google_tts_key', 'google_tts_voice', 'transcription_mode', 'stt_openai_key', 'stt_openai_model', 'tab_icons', 'yemot_system', 'yemot_password', 'yemot_template_id', 'yemot_ivr_path', 'yemot_caller_id', 'nedarim_target', 'email_provider', 'brevo_api_key', 'email_from_name', 'new_contact_days', 'escalate_days', 'morning_hour', 'nudge_hour', 'urgent_hours', 'org_name', 'stale_days', 'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_pass', 'smtp_from', 'phone_provider', 'phone_api_url', 'phone_api_key', 'phone_caller_id', 'phone_message'];
 app.get('/api/settings', auth.requireAdmin, (req, res) => {
   const out = {};
@@ -1525,6 +1552,28 @@ app.post('/api/settings/favicon', auth.requireAdmin, express.json({ limit: '1mb'
 });
 
 // ---------- מסך בקרה ואוטומציות ----------
+// גרפים למסך הבקרה: 6 חודשים אחרונים – כמה חזר וכמה הוסדר; אחוז הסדרה לפי מוסד ולפי עובד
+app.get('/api/control/charts', P('control'), (req, res) => {
+  const sc = scope(req.user);
+  const HE_M = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
+  const months = [];
+  const d0 = new Date(); d0.setDate(1);
+  for (let i = 5; i >= 0; i--) { const d = new Date(d0.getFullYear(), d0.getMonth() - i, 1); months.push({ ym: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, label: HE_M[d.getMonth()] }); }
+  const from = months[0].ym + '-01';
+  const ret = db.prepare(`SELECT substr(e.created_at,1,7) ym, COUNT(*) n, COALESCE(SUM(e.amount),0) amt FROM return_events e JOIN cases c ON c.id = e.case_id JOIN contacts ct ON ct.id = c.contact_id
+    WHERE ${sc.sql} AND e.created_at >= ? GROUP BY ym`).all(...sc.params, from);
+  const res_ = db.prepare(`SELECT substr(COALESCE(e.resolved_at, c.resolved_at),1,7) ym, COUNT(*) n, COALESCE(SUM(e.amount),0) amt FROM return_events e JOIN cases c ON c.id = e.case_id JOIN contacts ct ON ct.id = c.contact_id
+    WHERE ${sc.sql} AND (e.status = 'resolved' OR c.status = 'resolved') AND COALESCE(e.resolved_at, c.resolved_at) >= ? GROUP BY ym`).all(...sc.params, from);
+  const by = (rows) => Object.fromEntries(rows.map((r) => [r.ym, r]));
+  const R = by(ret), S = by(res_);
+  const pct = (rows) => rows.map((r) => ({ label: r.label || '—', total: r.total, done: r.done, pct: r.total ? Math.round((100 * r.done) / r.total) : 0 })).filter((r) => r.total);
+  const perSource = db.prepare(`SELECT s.name label, COUNT(*) total, SUM(CASE WHEN c.status = 'resolved' THEN 1 ELSE 0 END) done FROM cases c JOIN contacts ct ON ct.id = c.contact_id LEFT JOIN sources s ON s.id = c.source_id
+    WHERE ${sc.sql} AND c.created_at >= ? GROUP BY c.source_id ORDER BY total DESC`).all(...sc.params, from);
+  const perWorker = db.prepare(`SELECT u.full_name label, COUNT(*) total, SUM(CASE WHEN c.status = 'resolved' THEN 1 ELSE 0 END) done FROM cases c JOIN contacts ct ON ct.id = c.contact_id JOIN users u ON u.id = c.assigned_user_id
+    WHERE ${sc.sql} AND c.created_at >= ? GROUP BY c.assigned_user_id ORDER BY total DESC`).all(...sc.params, from);
+  res.json({ months: months.map((m) => ({ label: m.label, returned: (R[m.ym] || {}).n || 0, resolved: (S[m.ym] || {}).n || 0, returnedAmt: Math.round((R[m.ym] || {}).amt || 0), resolvedAmt: Math.round((S[m.ym] || {}).amt || 0) })),
+    perSource: pct(perSource), perWorker: pct(perWorker) });
+});
 app.get('/api/control', P('control'), (req, res) => {
   const { source = '', worker = '', from = '', to = '', status = '', q = '' } = req.query;
   const sc = scope(req.user);

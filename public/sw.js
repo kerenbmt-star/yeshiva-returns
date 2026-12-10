@@ -1,6 +1,8 @@
 // התראות על המסך – גם כשהאתר סגור או כשעובדים בתוכנה אחרת
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+// נדרש כדי שהדפדפן יציע להתקין את האתר כאפליקציה (לא שומר כלום – הכל עובר רגיל לאינטרנט)
+self.addEventListener('fetch', () => {});
 
 self.addEventListener('push', (e) => {
   let d = {};

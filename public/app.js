@@ -22,6 +22,54 @@ const GEM = (n) => { const o = ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', '�
 let heFmt = null;
 const ACCENTS = { blue: ['#1d4e89', '#163d6c', '#e8f0fa'], navy: ['#13294b', '#0c1d36', '#e9edf5'], teal: ['#0e7490', '#0b5e74', '#e0f2fe'], green: ['#2f6b4f', '#24543e', '#e3efe6'], purple: ['#5b21b6', '#4c1d95', '#efe9fb'], brown: ['#7a5230', '#5f3f24', '#f3ebe2'], black: ['#1f2937', '#111827', '#eceef1'] };
 function applyAccent(k) { const a = ACCENTS[k]; const r = document.documentElement.style; if (!a) { ['--primary', '--primary-hover', '--primary-soft'].forEach((v) => r.removeProperty(v)); return; } r.setProperty('--primary', a[0]); r.setProperty('--primary-hover', a[1]); r.setProperty('--primary-soft', a[2]); }
+// ---------- עיצוב: ערכת עיצוב, גודל תצוגה, אנימציות, אייקונים (הגדרות ← 🎨 עיצוב) ----------
+const IC_PATHS = {
+  today: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 16l2 2 4-4"/>',
+  cases: '<path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h6"/>',
+  admin: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
+  control: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+  people: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
+  voice: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>',
+  workers: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>',
+  import: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  general: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  design: '<circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.3A5.6 5.6 0 0 0 22 10c0-4.4-4.5-8-10-8z"/>',
+  voicemgr: '<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/>',
+  sources: '<path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/>',
+  phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>',
+  times: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  casework: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+  auto: '<rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4M8 16h.01M16 16h.01"/>',
+  autopage: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
+  stt: '<path d="M4 6h16M4 12h10M4 18h7"/>',
+  security: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 6l-10 7L2 6"/>',
+  popup: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>',
+  backup: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/>',
+};
+const svgIc = (k) => (IC_PATHS[k] ? `<svg class="svgi" viewBox="0 0 24 24" aria-hidden="true">${IC_PATHS[k]}</svg>` : '');
+const useIcons = () => !state.prefs || state.prefs.icons !== false;
+function applyDesign(p) {
+  p = p || {};
+  const h = document.documentElement;
+  if (p.theme) h.dataset.theme = p.theme; else delete h.dataset.theme;
+  h.classList.toggle('no-anim', p.anim === false);
+  document.body.style.zoom = p.zoom && +p.zoom !== 100 ? String(+p.zoom / 100) : '';
+  let dense = false; try { dense = localStorage.getItem('dense') === '1'; } catch (_) { /* */ }
+  document.body.classList.toggle('dense', dense);
+}
+// מתג "רגיל / צפוף" לטבלאות – נשמר בדפדפן של כל עובד
+function densityToggle() {
+  let d = false; try { d = localStorage.getItem('dense') === '1'; } catch (_) { /* */ }
+  return `<span class="dens-seg" title="צפיפות הטבלה"><button type="button" data-dens="0" class="${d ? '' : 'on'}">רגיל</button><button type="button" data-dens="1" class="${d ? 'on' : ''}">צפוף</button></span>`;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-dens]'); if (!b) return;
+  try { localStorage.setItem('dense', b.dataset.dens); } catch (_) { /* */ }
+  document.body.classList.toggle('dense', b.dataset.dens === '1');
+  document.querySelectorAll('[data-dens]').forEach((x) => x.classList.toggle('on', x.dataset.dens === b.dataset.dens));
+});
 function hebShort(y, mo, d) {
   if (state.prefs && state.prefs.hebDates === false) return '';
   try {
@@ -59,7 +107,7 @@ async function api(method, url, body) {
 let toastTimer;
 function toast(msg, err) {
   const t = document.getElementById('toast');
-  t.textContent = msg; t.className = err ? 'err' : ''; t.style.display = 'block';
+  t.textContent = msg; t.className = err ? 'err' : 'ok-anim'; t.style.display = 'block';
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.style.display = 'none'), 3500);
 }
 function modal(html, cls = '') {
@@ -94,11 +142,13 @@ function shell(active, content) {
   const blk = state.sendBlock && state.sendBlock.blocked ? `<div class="notice warn" style="margin:0;border-radius:0;text-align:center">🕯️ ${esc(state.sendBlock.reason)} – שיחות לא יוצאות עכשיו. הן מחכות בתור וייצאו אוטומטית אחרי ${esc(state.sendBlock.reason)}, בחלון השליחה הבא.</div>` : '';
   return `${blk}
   <header class="topbar">
-    <a class="brand" href="#/" title="לדף הבית" style="color:inherit">${esc(state.orgName)}<small>${state.hebToday ? esc(state.hebToday) + ' · ' : ''}ניהול החזרות הוראות קבע</small></a>
-    <nav class="nav">${nav.map(([h, l, k]) => `<a href="${h}" class="${active === k ? 'active' : ''}">${icons[k] ? `<span class="tab-ic">${esc(icons[k])}</span> ` : ''}${l}</a>`).join('')}</nav>
+    <a class="brand" href="#/" title="לדף הבית" style="color:inherit">${esc(state.orgName)}<small>${state.heb ? `<b class="heb-d">${esc(state.heb.date)}</b>${[state.heb.parsha, state.heb.holiday].filter(Boolean).map((x) => ' · ' + esc(x)).join('')}` : `${state.hebToday ? esc(state.hebToday) + ' · ' : ''}ניהול החזרות הוראות קבע`}</small></a>
+    <nav class="nav">${nav.map(([h, l, k]) => `<a href="${h}" class="${active === k ? 'active' : ''}">${icons[k] ? `<span class="tab-ic">${esc(icons[k])}</span> ` : useIcons() ? svgIc(k) : ''}${l}</a>`).join('')}</nav>
+
     <div class="user-box">
       <button class="bell" id="bell" title="תזכורות">🔔${unread ? `<span class="dot">${unread}</span>` : ''}</button>
       <span class="small">${esc(state.me.full_name)}${isAdmin() ? ' <span class="muted">(מנהל)</span>' : ''}</span>
+      <button class="btn sm install-btn" ${installEvt && !isStandalone() ? '' : 'hidden'} title="התקנת התוכנה כאפליקציה במחשב / בטלפון">📲 התקנה</button>
       <button class="btn sm" id="changePw">סיסמה</button>
       <button class="btn sm" id="logout">יציאה</button>
     </div>
@@ -152,6 +202,7 @@ async function showNotifications() {
 // ---------- כניסה / הגדרה ראשונית ----------
 function renderLogin(needsSetup) {
   $app.innerHTML = `<div class="login-wrap"><div class="card login">
+    <div class="login-logo"><img src="/favicon.ico" alt=""></div>
     <h1>${esc(state.orgName)}</h1>
     <p class="sub">${needsSetup ? 'הגדרה ראשונית – יצירת חשבון מנהל' : 'ניהול החזרות הוראות קבע – כניסה למערכת'}</p>
     <form id="f">
@@ -268,6 +319,7 @@ async function renderDashboard() {
         ${state.users.map((u) => `<option value="${u.id}" ${String(u.id) === state.assignee ? 'selected' : ''}>${esc(u.full_name)}</option>`).join('')}</select>
       <select id="fVoice" class="inline-select"><option value="">הודעה קולית – הכל</option><option value="none" ${state.voice === 'none' ? 'selected' : ''}>📵 עוד לא נשלחה הודעה</option><option value="sent" ${state.voice === 'sent' ? 'selected' : ''}>📞 כבר נשלחה הודעה</option><option value="left" ${state.voice === 'left' ? 'selected' : ''}>🎙️ השאיר הודעה</option><option value="left_open" ${state.voice === 'left_open' ? 'selected' : ''}>🎙️ השאיר הודעה – ממתין לטיפול</option></select>
       <input type="search" class="search" id="q" placeholder="חיפוש: שם, מזהה או טלפון" value="${esc(state.q)}">
+      ${densityToggle()}
     </div>
     <div id="bulk"></div>
     <div class="table-wrap" id="tbl"><div class="empty">טוען…</div></div>`);
@@ -320,6 +372,18 @@ function pushBanner() {
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.go) location.href = e.data.go; });
 
+// ---------- התקנה כאפליקציה (אייקון בשולחן העבודה / בטלפון) ----------
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; document.querySelectorAll('.install-btn').forEach((b) => (b.hidden = false)); });
+window.addEventListener('appinstalled', () => { installEvt = null; document.querySelectorAll('.install-btn').forEach((b) => (b.hidden = true)); toast('התוכנה הותקנה ✓ – יש אייקון בשולחן העבודה'); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+document.addEventListener('click', async (e) => {
+  if (!e.target.closest('.install-btn')) return;
+  if (!installEvt) { toast('בכרום: תפריט ⋮ ← "העברה, שיתוף ושמירה" / "התקנת האפליקציה". בטלפון: ⋮ ← "הוספה למסך הבית".'); return; }
+  installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); if (r && r.outcome === 'accepted') installEvt = null;
+});
+const isStandalone = () => window.matchMedia && window.matchMedia('(display-mode: standalone)').matches;
+
 // ---------- חלון קופץ כשמישהו משאיר הודעה קולית (בודק כל 30 שניות) ----------
 let popupTimer = null, popupLast = 0;
 function startPopups() {
@@ -353,6 +417,43 @@ function showPopup(it, cfg) {
   if (cfg.sound) popupBeep();
   if (cfg.seconds > 0) setTimeout(close, cfg.seconds * 1000);
 }
+// ---------- נגן הקלטות: גל קול, מהירות, והתמלול נצבע תוך כדי השמעה ----------
+const VP_SPEEDS = [1, 1.25, 1.5, 2];
+function vpBars(seed, n = 40) { let x = 0; for (const ch of String(seed)) x = (x * 31 + ch.charCodeAt(0)) >>> 0; return Array.from({ length: n }, (_, i) => { x = (x * 1103515245 + 12345) >>> 0; return 0.25 + ((x >>> 16) % 1000) / 1333 + 0.12 * Math.sin(i / 2.3); }); }
+function enhanceAudio(a) {
+  if (a.dataset.vpDone) return; a.dataset.vpDone = '1';
+  a.removeAttribute('controls'); a.style.display = 'none';
+  const box = document.createElement('div'); box.className = 'vplayer';
+  const bars = vpBars(a.getAttribute('src'));
+  box.innerHTML = `<button type="button" class="vp-play" title="השמעה">▶</button><div class="vp-wave" title="לחיצה = קפיצה למקום">${bars.map((h) => `<span style="height:${Math.round(4 + h * 22)}px"></span>`).join('')}</div>
+    <span class="vp-time" dir="ltr">0:00</span><button type="button" class="vp-speed" title="מהירות השמעה">×1</button><a class="vp-dl" href="${a.getAttribute('src')}" download title="הורדת ההקלטה">⬇</a>`;
+  a.after(box);
+  const row = a.closest('tr') || a.closest('.card');
+  const tr = row && row.querySelector('.tr-text');
+  let words = [];
+  if (tr && !tr.dataset.vpw) { tr.dataset.vpw = '1'; const t = tr.textContent; tr.innerHTML = t.split(/(\s+)/).map((w) => (/\s+/.test(w) ? w : `<span class="w">${esc(w)}</span>`)).join(''); }
+  if (tr) words = [...tr.querySelectorAll('.w')];
+  const play = box.querySelector('.vp-play'), spans = [...box.querySelectorAll('.vp-wave span')], time = box.querySelector('.vp-time'), sp = box.querySelector('.vp-speed');
+  const fmt = (x) => (Number.isFinite(x) ? `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}` : '0:00');
+  const paint = () => {
+    const d = a.duration || 0, f = d ? a.currentTime / d : 0;
+    spans.forEach((b, i) => b.classList.toggle('on', i / spans.length < f));
+    time.textContent = d ? `${fmt(a.currentTime)} / ${fmt(d)}` : fmt(a.currentTime);
+    if (words.length) { const k = Math.floor(f * words.length); words.forEach((w, i) => w.classList.toggle('said', a.currentTime > 0 && i < k)); }
+  };
+  play.onclick = () => { document.querySelectorAll('audio.vp').forEach((o) => { if (o !== a) o.pause(); }); if (a.paused) a.play().catch((e) => toast('לא הצלחתי להשמיע: ' + e.message, true)); else a.pause(); };
+  a.addEventListener('play', () => { play.textContent = '⏸'; box.classList.add('playing'); });
+  a.addEventListener('pause', () => { play.textContent = '▶'; box.classList.remove('playing'); });
+  a.addEventListener('ended', () => { play.textContent = '▶'; box.classList.remove('playing'); });
+  a.addEventListener('timeupdate', paint); a.addEventListener('loadedmetadata', paint);
+  box.querySelector('.vp-wave').onclick = (e) => {
+    const r = e.currentTarget.getBoundingClientRect(), f = (r.right - e.clientX) / r.width; // מימין לשמאל
+    const go = () => { a.currentTime = Math.max(0, Math.min(a.duration || 0, f * (a.duration || 0))); paint(); };
+    if (a.readyState >= 1) go(); else { a.preload = 'metadata'; a.addEventListener('loadedmetadata', go, { once: true }); a.load(); }
+  };
+  let si = 0; sp.onclick = () => { si = (si + 1) % VP_SPEEDS.length; a.playbackRate = VP_SPEEDS[si]; sp.textContent = '×' + VP_SPEEDS[si]; };
+}
+new MutationObserver(() => document.querySelectorAll('audio.vp:not([data-vp-done])').forEach(enhanceAudio)).observe(document.documentElement, { childList: true, subtree: true });
 async function loadTable() {
   const params = new URLSearchParams({ view: state.view, q: state.q, assignee: state.assignee, source: state.source, voice: state.voice || '' });
   const rows = await api('GET', '/api/cases?' + params);
@@ -947,6 +1048,17 @@ async function renderSettings() {
         ${inp('office_phone', 'טלפון משרד כללי (אם למוסד אין טלפון משלו)')}
       </div>
     </div>
+    <div class="card"><h2>🎨 עיצוב התוכנה</h2>
+      <p class="small muted">השינוי נראה מיד כשבוחרים. לוחצים "שמירת הגדרות" כדי שיישאר – לכל המשתמשים.</p>
+      <div class="grid2">
+        ${sel('ui_theme', 'סגנון', [['', 'קלאסי (כמו שהיה)'], ['pro', 'לוח בקרה מקצועי'], ['torah', 'משרד תורני מכובד'], ['clean', 'נקי ואוורירי'], ['warm', 'חם וידידותי'], ['dark', 'מצב כהה']])}
+        ${sel('ui_zoom', 'גודל התצוגה (כתב וכפתורים)', [['', 'רגיל (100%)'], ['90', 'קטן (90%)'], ['110', 'גדול (110%)'], ['120', 'גדול מאוד (120%)']])}
+        ${sel('ui_icons', 'אייקונים בתפריטים', [['1', 'אייקונים אחידים'], ['0', 'בלי אייקונים']])}
+        ${sel('ui_anim', 'אנימציות (חלונות נפתחים בהחלקה, "וי" בשמירה)', [['1', 'פעילות'], ['0', 'כבויות']])}
+      </div>
+      <div class="row" style="margin:8px 0"><button type="button" class="btn install-btn">📲 התקנת התוכנה כאפליקציה במחשב הזה</button><span class="small muted">יופיע אייקון בשולחן העבודה, והתוכנה תיפתח בחלון משלה – בלי שורת כתובת. כל עובד מתקין במחשב/בטלפון שלו (הכפתור מופיע לו גם בראש המסך).</span></div>
+      <p class="small muted">את הצבע הראשי אפשר לשנות בנוסף ב"כללי ומראה". צפיפות הטבלאות (רגיל / צפוף) – כל עובד בוחר לעצמו, בכפתור שליד הטבלה.</p>
+    </div>
     <div class="card"><h2>📅 ימי עבודה</h2>
       <p class="small muted">באילו ימים עובדים. לפי זה: תזכורות ומיילים לעובדים נשלחים רק בימים האלה, ומועד מעקב אוטומטי (למשל "לא ענה – לנסות שוב מחר") נקבע ליום העבודה הבא.</p>
       <input type="hidden" name="work_days" value="${esc(s.work_days || '0,1,2,3,4')}">
@@ -1147,7 +1259,9 @@ async function renderSettings() {
   };
   // צבע ותאריך עברי – מתעדכנים מיד, עוד לפני השמירה
   const acc = form.querySelector('[name=accent_color]'); if (acc) acc.onchange = () => applyAccent(acc.value);
-  const refreshPrefs = async () => { try { const r = await api('GET', '/api/me'); state.prefs = r.prefs || {}; applyAccent(state.prefs.accent); } catch (_) { /* */ } };
+  // תצוגה חיה של העיצוב לפני שמירה
+  ['ui_theme', 'ui_zoom', 'ui_icons', 'ui_anim'].forEach((n) => { const el = form.querySelector(`[name=${n}]`); if (el) el.onchange = () => applyDesign({ theme: form.querySelector('[name=ui_theme]').value, zoom: form.querySelector('[name=ui_zoom]').value, anim: form.querySelector('[name=ui_anim]').value !== '0' }); });
+  const refreshPrefs = async () => { try { const r = await api('GET', '/api/me'); state.prefs = r.prefs || {}; applyAccent(state.prefs.accent); applyDesign(state.prefs); } catch (_) { /* */ } };
   document.getElementById('sf').onsubmit = async (e) => { e.preventDefault(); try { await save(); await refreshPrefs(); toast('ההגדרות נשמרו'); renderSettings(); } catch (err) { toast(err.message, true); } };
   { const st = document.getElementById('pushState');
     if (st) { st.textContent = !pushSupported() ? 'הדפדפן הזה לא תומך' : Notification.permission === 'granted' ? '✓ מופעל במחשב הזה' : Notification.permission === 'denied' ? 'חסום בדפדפן – צריך לאפשר בסמל המנעול' : 'עוד לא הופעל במחשב הזה';
@@ -1209,6 +1323,7 @@ async function warmGate(selector) {
 // ---------- הגדרות: קטגוריות משותפות (חלקן בטופס ההגדרות, חלקן דפים מלאים בתוך ההגדרות) ----------
 const SET_CATS = [
   ['general', '⚙️ כללי ומראה', ['כללי', 'מראה ותצוגה', 'סמלים']],
+  ['design', '🎨 עיצוב', ['עיצוב התוכנה']],
   ['voicemgr', '🗣️ ניהול הודעות קוליות', null, '#/settings/voice'],
   ['sources', '🏛️ מוסדות וסוגי קבצים', null, '#/settings/sources'],
   ['phone', '📞 טלפון ושיחות', ['המוקד הטלפוני', 'שליחה חכמה', 'הודעות קוליות – ימות המשיח', 'זמני שיחה']],
@@ -1224,7 +1339,7 @@ const SET_CATS = [
   ['backup', '💾 גיבוי וייצוא', ['גיבוי וייצוא']],
 ];
 function setNavHtml(active) {
-  return `<nav class="set-nav">${SET_CATS.map(([k, l]) => `<button type="button" data-cat="${k}" class="${k === active ? 'active' : ''}">${l}</button>`).join('')}</nav>`;
+  return `<nav class="set-nav">${SET_CATS.map(([k, l]) => `<button type="button" data-cat="${k}" class="${k === active ? 'active' : ''}">${useIcons() && IC_PATHS[k] ? svgIc(k) + esc(l.replace(/^[^א-תA-Za-z]+/, '')) : l}</button>`).join('')}</nav>`;
 }
 function bindSetNav(onFormCat) {
   document.querySelectorAll('.set-nav button').forEach((b) => (b.onclick = () => {
@@ -1711,8 +1826,9 @@ async function boot() {
   state.me = r.user;
   state.tabIcons = r.tabIcons || {};
   state.hebToday = r.hebToday || ''; state.sendBlock = r.sendBlock || null; state.prefs = r.prefs || {};
+  state.heb = r.heb || null;
   startPopups();
-  applyAccent(state.prefs.accent);
+  applyAccent(state.prefs.accent); applyDesign(state.prefs);
   setFavicon(r.hasFavicon);
   if (!r.user) return renderLogin(r.needsSetup);
   if (!state.stats) state.stats = await api('GET', '/api/stats').catch(() => null);
@@ -1933,6 +2049,7 @@ async function renderVoice() {
           <button type="button" class="badge st-in_progress vchip" data-q='{"vtr":"manual"}'>📤 נשלחו ידנית</button>
           <button type="button" class="badge pill-off vchip" data-q='{"vtr":"unknown"}'>📵 מספרים בלי תיק</button>
           <button type="button" class="btn sm" id="vfClear">ניקוי כל הסינונים</button>
+          ${densityToggle()}
         </span>
       </div>
     </div>
@@ -1940,7 +2057,7 @@ async function renderVoice() {
     ${unkOpen.length ? `<div class="card" data-sec="unknown"><h2>הודעות ממספרים שאין להם תיק (${unkOpen.length})</h2><div class="table-wrap"><table><thead><tr><th>מתי</th><th>טלפון</th><th>מוסד</th><th>תמלול</th><th>הקלטה</th><th></th></tr></thead><tbody>
       ${unkOpen.map((m) => `<tr data-src="${m.source_id || ''}" data-tr="unknown" data-h="${m.handled ? 1 : 0}"><td class="small nowrap">${fdate(m.created_at)}</td><td><span class="ltr">${esc(m.phone)}</span></td><td class="small">${esc(m.source_name || '—')}</td>
         <td class="small" style="max-width:320px">${transcriptCell(m, 'unknown')}</td>
-        <td>${can('listen_recordings') && (m.recording_url || m.local_file) ? `<audio controls preload="none" src="/api/voice/unknown/${m.id}/recording" style="height:32px;max-width:200px"></audio>` : ''}</td><td><button class="btn sm" data-uh="${m.id}">טופל</button></td></tr>`).join('')}</tbody></table></div></div>` : ''}
+        <td>${can('listen_recordings') && (m.recording_url || m.local_file) ? `<audio controls class="vp" preload="none" src="/api/voice/unknown/${m.id}/recording" style="height:32px;max-width:200px"></audio>` : ''}</td><td><button class="btn sm" data-uh="${m.id}">טופל</button></td></tr>`).join('')}</tbody></table></div></div>` : ''}
     ${replies.length ? `<div class="card" data-sec="replies"><h2>תגובות שלא טופלו (${replies.length})</h2>${voiceTable(replies)}</div>` : ''}
     ${(() => {
       // כל ההודעות שאנשים השאירו – גם אלה שכבר טופלו, גם ממספרים לא מוכרים
@@ -1950,7 +2067,7 @@ async function renderVoice() {
       ].sort((a, b) => String(b.when).localeCompare(String(a.when)));
       return `<div class="card" data-sec="allmsgs"><h2>כל ההודעות שהשאירו (${all.length})</h2>${all.length ? `<div class="table-wrap"><table><thead><tr><th>מתי</th><th>מי</th><th>טלפון</th><th>מוסד</th><th>תמלול</th><th>הקלטה</th><th>מצב</th></tr></thead><tbody>
         ${all.map((r) => `<tr data-s="${esc(r.ext || '')}" data-src="${r.srcId || ''}" data-tr="${esc(r.tr || '')}" data-h="${r.handled ? 1 : 0}"><td class="small nowrap">${fdate(r.when)}</td><td>${r.who}</td><td><span class="ltr">${esc(r.phone || '')}</span></td><td class="small">${esc(r.src || '—')}</td>
-          <td class="small" style="max-width:340px">${r.tr}</td><td>${can('listen_recordings') && r.audio ? `<audio controls preload="none" src="${r.audio}" style="height:32px;max-width:200px"></audio>` : ''}</td>
+          <td class="small" style="max-width:340px">${r.tr}</td><td>${can('listen_recordings') && r.audio ? `<audio controls class="vp" preload="none" src="${r.audio}" style="height:32px;max-width:200px"></audio>` : ''}</td>
           <td>${r.handled ? '<span class="badge st-resolved">טופל</span>' : '<span class="badge pill-mid">ממתין</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">עדיין לא השאירו הודעות</div>'}</div>`;
     })()}
     <div class="card" data-sec="calls"><h2>כל ההודעות (${d.calls.length})</h2>
@@ -2032,7 +2149,7 @@ async function renderVoice() {
 }
 function transcriptCell(v, kind) {
   if (!can('listen_recordings')) return '';
-  if (v.transcript) return `<div style="white-space:pre-wrap">${esc(v.transcript)}</div>`;
+  if (v.transcript) return `<div class="tr-text" style="white-space:pre-wrap">${esc(v.transcript)}</div>`;
   if (v.transcript_status === 'failed') return `<span class="badge pill-off">התמלול נכשל</span> <button class="btn sm" data-retr="${kind}:${v.id}">ניסיון חוזר</button>`;
   if (v.transcript_status === 'pending') return '<span class="badge pill-mid">מתמלל…</span>';
   return '';
@@ -2053,7 +2170,7 @@ function voiceTable(list) {
       <td><span class="ltr">${esc(v.phone)}</span></td>
       <td><span class="badge ${VOICE_CLS[v.status] || ''}">${esc(VOICE_ST[v.status] || v.status)}</span>${listenBadge(v)}${v.error ? `<div class="small" style="color:var(--danger)">${esc(v.error)}</div>` : ''}</td><td class="small">${DIG(v)}</td>
       <td class="small" style="max-width:300px">${transcriptCell(v, 'call')}</td>
-      <td>${can('listen_recordings') && (v.recording_url || v.local_file) ? `<audio controls preload="none" src="/api/voice/${v.id}/recording" style="height:32px;max-width:200px"></audio>` : ''}</td>
+      <td>${can('listen_recordings') && (v.recording_url || v.local_file) ? `<audio controls class="vp" preload="none" src="/api/voice/${v.id}/recording" style="height:32px;max-width:200px"></audio>` : ''}</td>
       <td class="nowrap">${(v.status === 'replied' || v.recording_url || v.transcript) && !v.handled ? `<button class="btn sm" data-vh="${v.id}">טופל</button>` : ''}${v.status === 'queued' && can('send_voice') ? `<button class="btn sm danger" data-vx="${v.id}">ביטול</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
@@ -2172,7 +2289,7 @@ async function renderPerson(id) {
     </tbody></table></div></div>
     <div class="card"><h2>פירוט הודעות קוליות (${d.voice.length})</h2><p class="small muted" style="margin-top:-6px">ההודעות שנשלחו אליו, ובכל שורה – גם מה שהוא השאיר בתגובה (הקלטה ותמלול).</p>${d.voice.length ? `<div class="table-wrap"><table><thead><tr><th>מתי</th><th>סוג</th><th>טלפון</th><th>מצב</th><th>הקשה</th><th>הקלטה</th><th>תמלול</th></tr></thead><tbody>
       ${d.voice.map((v) => `<tr><td class="small nowrap">${fdate(v.created_at)}</td><td class="small">${esc(v.source_name || '')}</td><td><span class="ltr">${esc(v.phone)}</span></td><td><span class="badge ${VOICE_CLS[v.status] || ''}">${esc(VOICE_ST[v.status] || v.status)}</span>${listenBadge(v)}</td>
-        <td class="small">${esc(DIG[v.digit_pressed] || '')}</td><td>${v.recording_url || v.local_file ? `<audio controls preload="none" src="/api/voice/${v.id}/recording" style="height:32px;max-width:200px"></audio>` : ''}</td><td class="small" style="max-width:320px">${transcriptCell(v, 'call')}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">לא נשלחו הודעות</div>'}</div>
+        <td class="small">${esc(DIG[v.digit_pressed] || '')}</td><td>${v.recording_url || v.local_file ? `<audio controls class="vp" preload="none" src="/api/voice/${v.id}/recording" style="height:32px;max-width:200px"></audio>` : ''}</td><td class="small" style="max-width:320px">${transcriptCell(v, 'call')}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">לא נשלחו הודעות</div>'}</div>
     <div class="card"><h2>כל מה שנעשה – מכל המטפלים</h2>${d.actions.length ? `<ul class="timeline">${d.actions.map((a) => `<li class="${ACTION_TYPES[a.type] ? '' : 'sys'}">
       <div class="meta">${fdate(a.created_at)}<br>${esc(a.user_name || 'מערכת')}<div class="kind">${esc(a.source_name || '')}${a.source_name ? ' · ' : ''}${esc(ACTION_TYPES[a.type] || SYS_TYPES[a.type] || a.type)}</div></div>
       <div class="txt">${esc(a.text)}</div></li>`).join('')}</ul>` : '<div class="empty">עדיין לא נעשה כלום</div>'}</div>`);
@@ -2214,7 +2331,7 @@ async function renderReport() {
       <select id="rSrc" class="inline-select"><option value="">כל המוסדות</option>${state.sources.map((x) => `<option value="${x.id}" ${String(x.id) === f.source ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
       <button class="btn primary" id="rPrint">🖨️ שמירה כ-PDF / הדפסה</button></div></div>
     <div class="report">
-      <div class="rep-head"><h1>${esc(d.org || state.orgName)} – דוח החזרות הוראות קבע</h1><p>${d.onlyOpen ? 'תיקים פתוחים' : 'כל התיקים'} · הופק ב-${fdate(d.generated_at)}</p></div>
+      <div class="rep-head rep-head2"><img class="rep-logo" src="/favicon.ico" alt=""><div><h1>${esc(d.org || state.orgName)} – דוח החזרות הוראות קבע</h1><p>${d.onlyOpen ? 'תיקים פתוחים' : 'כל התיקים'} · הופק ב-${fdate(d.generated_at)}${state.heb ? ' · ' + esc(state.heb.date) : ''}</p></div></div>
       <div class="stat-row"><div class="stat"><div class="v">${d.cases.length}</div><div class="l">תיקים</div></div><div class="stat"><div class="v">${money(sum(d.cases))}</div><div class="l">סכום כולל</div></div>
         ${byStatus.map(([k, n]) => `<div class="stat"><div class="v">${n}</div><div class="l">${STATUSES[k]}</div></div>`).join('')}</div>
       ${[...groups.entries()].map(([name, list]) => `<h2 class="rep-group">${esc(name)} · ${list.length} תיקים · ${money(sum(list))}</h2>
@@ -2227,10 +2344,36 @@ async function renderReport() {
   bindShell();
   document.getElementById('rSt').onchange = (e) => { f.status = e.target.value; renderReport(); };
   document.getElementById('rSrc').onchange = (e) => { f.source = e.target.value; renderReport(); };
-  document.getElementById('rPrint').onclick = () => window.print();
+  document.getElementById('rPrint').onclick = () => {
+    // כותרת תחתונה בכל עמוד: תאריך ההפקה ומספר עמוד
+    let st = document.getElementById('printFoot'); if (!st) { st = document.createElement('style'); st.id = 'printFoot'; document.head.appendChild(st); }
+    const when = `${new Date().toLocaleDateString('he-IL')}${state.heb ? ' · ' + state.heb.date : ''}`.replace(/"/g, '');
+    st.textContent = `@media print { @page { @bottom-right { content: "${(state.orgName || '').replace(/"/g, '')} · הופק ${when}"; font-size: 8.5pt; color: #6b7280; } @bottom-left { content: "עמוד " counter(page) " מתוך " counter(pages); font-size: 8.5pt; color: #6b7280; } } }`;
+    window.print();
+  };
 }
 
 // ---------- מסך בקרה ----------
+// גרפים במסך הבקרה (מימין לשמאל: החודש הישן בצד ימין)
+function drawCtlCharts(c) {
+  const el = document.getElementById('ctlCharts'); if (!el) return;
+  const cs = getComputedStyle(document.documentElement), P = cs.getPropertyValue('--primary').trim() || '#1d4e89', M = cs.getPropertyValue('--muted').trim() || '#888', B = cs.getPropertyValue('--border').trim() || '#ddd';
+  const max = Math.max(5, ...c.months.flatMap((m) => [m.returned, m.resolved]));
+  const step = Math.ceil(max / 4 / 5) * 5 || 5, top = step * 4;
+  const W = 520, H = 190, T = 14, bw = 24, gap = (W - 50) / c.months.length;
+  let svg = `<svg class="ctl-bars" viewBox="0 ${-T} ${W} ${H + 26 + T}" width="100%" role="img" aria-label="חזרות מול הסדרות לפי חודש">`;
+  for (let v = 0; v <= top; v += step) { const y = H - (v / top) * H; svg += `<line x1="0" x2="${W - 36}" y1="${y}" y2="${y}" stroke="${B}"/><text x="${W - 30}" y="${y + 4}">${v}</text>`; }
+  c.months.forEach((m, i) => {
+    const x = W - 50 - (i + 1) * gap + (gap - 2 * bw - 4) / 2, ha = (m.returned / top) * H, hb = (m.resolved / top) * H;
+    svg += `<rect x="${x + bw + 4}" y="${H - ha}" width="${bw}" height="${ha}" rx="3" fill="${M}" opacity=".4"><title>${m.label}: חזרו ${m.returned} (₪${m.returnedAmt.toLocaleString('he-IL')})</title></rect>`
+      + `<rect x="${x}" y="${H - hb}" width="${bw}" height="${hb}" rx="3" fill="${P}"><title>${m.label}: הוסדרו ${m.resolved} (₪${m.resolvedAmt.toLocaleString('he-IL')})</title></rect>`
+      + `<text x="${x + bw + 2}" y="${H + 18}" text-anchor="middle">${m.label}</text>`;
+  });
+  svg += '</svg>';
+  const hb = (rows) => rows.length ? rows.map((r) => `<div class="hbar" title="${r.done} מתוך ${r.total} תיקים הוסדרו"><span>${esc(r.label)}</span><div class="track"><div class="fill" style="width:${r.pct}%"></div></div><b>${r.pct}%</b></div>`).join('') : '<div class="small muted">אין נתונים</div>';
+  el.innerHTML = `<div class="chartbox"><b>חזרות מול הסדרות (מספר הוראות)</b>${svg}<div class="legend"><span><i style="background:${M};opacity:.4"></i>חזרו</span><span><i style="background:${P}"></i>הוסדרו</span></div></div>
+    <div class="chartbox"><b>אחוז תיקים שהוסדרו – לפי מוסד</b>${hb(c.perSource)}<b style="display:block;margin-top:12px">לפי עובד</b>${hb(c.perWorker)}</div>`;
+}
 async function renderControl() {
   await Promise.all([loadSources(), loadUsers()]);
   const f = state.ctl || (state.ctl = { source: '', worker: '', from: '', to: '', status: '', q: '', tab: 'multiPeople' });
@@ -2274,8 +2417,10 @@ async function renderControl() {
       <label class="small" style="margin:0">מתאריך</label><input type="date" id="cf" value="${esc(f.from)}" style="width:auto"><label class="small" style="margin:0">עד</label><input type="date" id="ct" value="${esc(f.to)}" style="width:auto">
     </div>
     <div class="kpis" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr))">${K.map(([k, l, val, tab]) => `<div class="kpi" ${tab ? `data-tab="${tab}"` : ''} style="${tab === f.tab ? 'border-color:var(--primary)' : ''}"><div class="label">${l}</div><div class="value" style="font-size:24px">${val}</div></div>`).join('')}</div>
+    <div class="card ctl-charts"><h2>📊 מגמות – 6 חודשים אחרונים</h2><div id="ctlCharts" class="charts-grid"><div class="empty">טוען גרפים…</div></div></div>
     <div class="card"><h2>${(K.find((x) => x[3] === f.tab) || [])[1] || ''}</h2>${(views[f.tab] || views.multiPeople)()}</div>`);
   bindShell();
+  api('GET', '/api/control/charts').then(drawCtlCharts).catch(() => { const el = document.getElementById('ctlCharts'); if (el) el.innerHTML = ''; });
   const upd = (k) => (e) => { f[k] = e.target.value; renderControl(); };
   document.getElementById('cs').onchange = upd('source'); document.getElementById('cw').onchange = upd('worker'); document.getElementById('cst').onchange = upd('status');
   document.getElementById('cf').onchange = upd('from'); document.getElementById('ct').onchange = upd('to');
