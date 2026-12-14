@@ -267,6 +267,10 @@ function canSeeCase(user, caseId) {
 
 // הודעות קוליות של תיק (לא כולל חימום / קוד כניסה / שיחה נכנסת / שבוטלו)
 const VC_OF_CASE = `v.trigger NOT IN ('warmup','login_code','inbound') AND v.status <> 'cancelled' AND (v.case_id = c.id OR instr(',' || replace(replace(replace(COALESCE(v.case_ids,''),'[',''),']',''),' ','') || ',', ',' || c.id || ',') > 0)`;
+// ענה לשיחה יוצאת / התקשר חזרה בעצמו (שיחה נכנסת מהאדם, אחרי שקיבל הודעה)
+const ANSWERED_OF_CASE = `EXISTS (SELECT 1 FROM voice_calls v WHERE ${VC_OF_CASE} AND (v.answered_at IS NOT NULL OR v.status IN ('answered','replied')))`;
+const CALLED_BACK_OF_CASE = `EXISTS (SELECT 1 FROM voice_calls vi WHERE vi.trigger = 'inbound' AND vi.contact_id = c.contact_id
+  AND vi.created_at >= COALESCE((SELECT MIN(v.created_at) FROM voice_calls v WHERE ${VC_OF_CASE}), c.created_at))`;
 const CASE_LIST_SQL = `
   SELECT c.id, c.status, c.assigned_user_id, u.full_name assignee, c.last_action_at, c.next_followup_date, c.followup_time, c.attempts, c.created_at,
     c.source_id, s.name source_name, s.kind source_kind,
@@ -279,6 +283,8 @@ const CASE_LIST_SQL = `
     (SELECT v.status || '|' || v.created_at || '|' || COALESCE(v.listen_status, '') FROM voice_calls v WHERE ${VC_OF_CASE} ORDER BY v.id DESC LIMIT 1) last_voice,
     (SELECT COUNT(*) FROM voice_calls v WHERE ${VC_OF_CASE}) voice_count,
     (SELECT COALESCE(v.handled, 0) FROM voice_calls v WHERE ${VC_OF_CASE} AND (v.recording_url IS NOT NULL OR v.transcript IS NOT NULL OR v.digit_pressed = '1') ORDER BY v.id DESC LIMIT 1) left_msg,
+    (CASE WHEN ${ANSWERED_OF_CASE} THEN 1 ELSE 0 END) answered_any,
+    (CASE WHEN ${CALLED_BACK_OF_CASE} THEN 1 ELSE 0 END) called_back,
     (SELECT 1 FROM voice_calls v WHERE ${VC_OF_CASE} AND v.digit_pressed IS NOT NULL AND v.digit_pressed <> '1' AND v.status = 'replied' LIMIT 1) went_office
   FROM cases c JOIN contacts ct ON ct.id = c.contact_id LEFT JOIN users u ON u.id = c.assigned_user_id LEFT JOIN sources s ON s.id = c.source_id`;
 
@@ -307,6 +313,10 @@ app.get('/api/cases', (req, res) => {
   if (voice === 'none') where.push(`NOT EXISTS (SELECT 1 FROM voice_calls v WHERE ${VC_OF_CASE})`);
   else if (voice === 'sent') where.push(`EXISTS (SELECT 1 FROM voice_calls v WHERE ${VC_OF_CASE})`);
   else if (voice === 'left') where.push(`EXISTS (SELECT 1 FROM voice_calls v WHERE ${VC_OF_CASE} AND (v.recording_url IS NOT NULL OR v.transcript IS NOT NULL OR v.digit_pressed = '1'))`);
+  // לא ענה לאף שיחה וגם לא התקשר חזרה – כדי לשלוח להם שוב
+  else if (voice === 'unreached') where.push(`EXISTS (SELECT 1 FROM voice_calls v WHERE ${VC_OF_CASE} AND v.status NOT IN ('queued','sending')) AND NOT ${ANSWERED_OF_CASE} AND NOT ${CALLED_BACK_OF_CASE}`);
+  else if (voice === 'called_back') where.push(CALLED_BACK_OF_CASE);
+  else if (voice === 'answered') where.push(ANSWERED_OF_CASE);
   else if (voice === 'left_open') where.push(`EXISTS (SELECT 1 FROM voice_calls v WHERE ${VC_OF_CASE} AND (v.recording_url IS NOT NULL OR v.transcript IS NOT NULL OR v.digit_pressed = '1') AND COALESCE(v.handled, 0) = 0)`);
   if (assignee === 'none') where.push('c.assigned_user_id IS NULL');
   else if (assignee) { where.push('c.assigned_user_id = ?'); params.push(+assignee); }

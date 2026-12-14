@@ -332,7 +332,7 @@ async function renderDashboard() {
       <select id="fSource" class="inline-select"><option value="">כל סוגי הקבצים</option>${state.sources.map((x) => `<option value="${x.id}" ${String(x.id) === state.source ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
       <select id="fAssignee" class="inline-select"><option value="">כל המטפלים</option><option value="none" ${state.assignee === 'none' ? 'selected' : ''}>ללא מטפל</option>
         ${state.users.map((u) => `<option value="${u.id}" ${String(u.id) === state.assignee ? 'selected' : ''}>${esc(u.full_name)}</option>`).join('')}</select>
-      <select id="fVoice" class="inline-select"><option value="">הודעה קולית – הכל</option><option value="none" ${state.voice === 'none' ? 'selected' : ''}>📵 עוד לא נשלחה הודעה</option><option value="sent" ${state.voice === 'sent' ? 'selected' : ''}>📞 כבר נשלחה הודעה</option><option value="left" ${state.voice === 'left' ? 'selected' : ''}>🎙️ השאיר הודעה</option><option value="left_open" ${state.voice === 'left_open' ? 'selected' : ''}>🎙️ השאיר הודעה – ממתין לטיפול</option></select>
+      <select id="fVoice" class="inline-select"><option value="">הודעה קולית – הכל</option><option value="none" ${state.voice === 'none' ? 'selected' : ''}>📵 עוד לא נשלחה הודעה</option><option value="sent" ${state.voice === 'sent' ? 'selected' : ''}>📞 כבר נשלחה הודעה</option><option value="unreached" ${state.voice === 'unreached' ? 'selected' : ''}>🔕 לא ענה וגם לא התקשר חזרה</option><option value="answered" ${state.voice === 'answered' ? 'selected' : ''}>✅ ענה לשיחה</option><option value="called_back" ${state.voice === 'called_back' ? 'selected' : ''}>↩️ התקשר חזרה בעצמו</option><option value="left" ${state.voice === 'left' ? 'selected' : ''}>🎙️ השאיר הודעה</option><option value="left_open" ${state.voice === 'left_open' ? 'selected' : ''}>🎙️ השאיר הודעה – ממתין לטיפול</option></select>
       <input type="search" class="search" id="q" placeholder="חיפוש: שם, מזהה או טלפון" value="${esc(state.q)}">
       ${densityToggle()}
     </div>
@@ -356,7 +356,9 @@ function voiceTag(r) {
   const heard = ls === 'full' ? ' · שמע הכל' : '';
   const left = r.left_msg == null ? '' : `<div class="vtag ${+r.left_msg ? '' : 'vtag-left'}" title="האדם השאיר הודעה קולית">🎙️ השאיר הודעה${+r.left_msg ? ' · טופל ✓' : ' · ממתין לטיפול'}</div>`;
   const office = r.went_office ? '<div class="vtag" title="לחץ לעבור למשרד">☎️ עבר למשרד</div>' : '';
-  return `<div class="vtag" title="${r.voice_count} הודעות קוליות · האחרונה ${esc(at ? fdate(at) : '')}">📞 ${esc(L[st] || 'נשלחה')}${heard}${r.voice_count > 1 ? ` (${r.voice_count})` : ''}</div>${left}${office}`;
+  const back = r.called_back ? '<div class="vtag" title="התקשר בעצמו חזרה לקו אחרי שקיבל הודעה">↩️ התקשר חזרה</div>' : '';
+  const unreached = !r.answered_any && !r.called_back && !['queued', 'sending'].includes(st) ? '<div class="vtag vtag-none" title="לא ענה לאף שיחה ולא התקשר חזרה">🔕 לא ענה ולא חזר</div>' : '';
+  return `<div class="vtag" title="${r.voice_count} הודעות קוליות · האחרונה ${esc(at ? fdate(at) : '')}">📞 ${esc(L[st] || 'נשלחה')}${heard}${r.voice_count > 1 ? ` (${r.voice_count})` : ''}</div>${unreached}${back}${left}${office}`;
 }
 // ---------- התראות על המסך (Windows / טלפון) – גם כשעובדים בתוכנה אחרת ----------
 const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -2057,12 +2059,13 @@ async function renderVoice() {
       <div class="row vf-row">
         <select id="ftSrc" class="inline-select"><option value="">כל סוגי החזרות</option>${state.sources.map((x) => `<option value="${x.id}" ${String(x.id) === String(state.vsr || '') ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
         <select id="ftTr" class="inline-select"><option value="">כל סוגי השיחות</option>${Object.entries(TRIGGER).filter(([k]) => k !== 'warmup').map(([k, l]) => `<option value="${k}" ${state.vtr === k ? 'selected' : ''}>${l === 'ידנית' ? 'נשלחה ידנית' : l}</option>`).join('')}<option value="unknown" ${state.vtr === 'unknown' ? 'selected' : ''}>📵 ממספר שאין לו תיק</option></select>
-        <select id="ftH" class="inline-select"><option value="">טופל / לא טופל – הכל</option><option value="open" ${state.vh === 'open' ? 'selected' : ''}>🎙️ תגובות שלא טופלו</option><option value="done" ${state.vh === 'done' ? 'selected' : ''}>✓ תגובות שטופלו</option></select>
+        <select id="ftH" class="inline-select"><option value="">טופל / לא טופל – הכל</option><option value="open" ${state.vh === 'open' ? 'selected' : ''}>🎙️ תגובות שלא טופלו</option><option value="done" ${state.vh === 'done' ? 'selected' : ''}>✓ תגובות שטופלו</option><option value="unreached" ${state.vh === 'unreached' ? 'selected' : ''}>🔕 לא ענו וגם לא התקשרו חזרה</option><option value="called_back" ${state.vh === 'called_back' ? 'selected' : ''}>↩️ התקשרו חזרה בעצמם</option></select>
         <span class="vf-chips">
           <button type="button" class="badge pill-mid vchip" data-q='{"vh":"open"}'>🎙️ לא טופלו</button>
           <button type="button" class="badge st-new vchip" data-q='{"vtr":"inbound"}'>📥 שיחות נכנסות</button>
           <button type="button" class="badge st-in_progress vchip" data-q='{"vtr":"manual"}'>📤 נשלחו ידנית</button>
           <button type="button" class="badge pill-off vchip" data-q='{"vtr":"unknown"}'>📵 מספרים בלי תיק</button>
+          <button type="button" class="badge pill-off vchip" data-q='{"vh":"unreached"}'>🔕 לא ענו ולא חזרו</button>
           <button type="button" class="btn sm" id="vfClear">ניקוי כל הסינונים</button>
           ${densityToggle()}
         </span>
@@ -2107,6 +2110,9 @@ async function renderVoice() {
   { const vl = document.getElementById('vLayout'); if (vl) vl.onclick = () => voiceLayoutDialog(d.layout, renderVoice); }
   const drawList = () => {
     const q = (state.vq || '').trim().toLowerCase().replace(/[-\s]/g, '');
+    // אנשים ש"הגענו אליהם": ענו לשיחה כלשהי או התקשרו חזרה בעצמם
+    const reached = new Set(d.calls.filter((v) => v.trigger === 'inbound' || v.answered_at || ['answered', 'replied'].includes(v.status)).map((v) => v.contact_id));
+    const seenUnreached = new Set();
     const list = d.calls.filter((v) => {
       if (q && ![v.full_name, v.phone, v.external_id, v.transcript].some((x) => String(x || '').toLowerCase().replace(/[-\s]/g, '').includes(q))) return false;
       if (state.vst === 'answered_any' ? !['answered', 'replied'].includes(v.status) : state.vst === 'pending_any' ? !['sent', 'queued', 'sending'].includes(v.status) : state.vst && v.status !== state.vst) return false;
@@ -2114,6 +2120,8 @@ async function renderVoice() {
       const hasReply = v.status === 'replied' || v.recording_url || v.local_file || v.transcript;
       if (state.vh === 'open' && !(hasReply && !v.handled)) return false;
       if (state.vh === 'done' && !(hasReply && v.handled)) return false;
+      if (state.vh === 'unreached') { if (v.trigger === 'inbound' || reached.has(v.contact_id) || ['queued', 'sending'].includes(v.status) || seenUnreached.has(v.contact_id)) return false; seenUnreached.add(v.contact_id); }
+      if (state.vh === 'called_back' && !(v.trigger === 'inbound')) return false;
       if (state.vls && v.listen_status !== state.vls) return false;
       if (state.vdg === 'none' ? v.digit_pressed : state.vdg && v.digit_pressed !== state.vdg) return false;
       if (state.vsr && String(v.source_id) !== state.vsr) return false;
@@ -2137,7 +2145,7 @@ async function renderVoice() {
     document.querySelectorAll('[data-sec]:not([data-sec="calls"]) tbody tr').forEach((tr) => {
       total++;
       const ok = (!q || norm(tr.textContent + ' ' + (tr.dataset.s || '')).includes(q)) && (!state.vsr || tr.dataset.src === String(state.vsr))
-        && (!state.vtr || tr.dataset.tr === state.vtr) && (!state.vh || (state.vh === 'open' ? tr.dataset.h === '0' : tr.dataset.h === '1'));
+        && (!state.vtr || tr.dataset.tr === state.vtr) && (!state.vh || (state.vh === 'open' ? tr.dataset.h === '0' : state.vh === 'done' ? tr.dataset.h === '1' : false));
       tr.hidden = !ok; if (ok) shown++;
     });
     const n = document.getElementById('vtopN'); if (n) n.textContent = any ? `נמצאו ${shown} הודעות שהשאירו` : '';
