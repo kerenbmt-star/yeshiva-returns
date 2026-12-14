@@ -273,17 +273,35 @@ async function processYemot() {
 }
 // שיחה שנשלחה ולא נענתה תוך 6 שעות – "לא נענתה"
 // חיוג חוזר אוטומטי למי שלא ענה: אחרי X שעות, עד N פעמים (0 = כבוי)
+// ---------- חיוג חוזר אוטומטי למי שלא ענה וגם לא התקשר חזרה ----------
+// מצב "שעות": אחרי X שעות. מצב "יום ושעה": אחרי X ימים, בשעה מסוימת (למשל קיבל בצהריים – מחר בערב ב-19:00).
+// לא מחייגים שוב אם: ענה לשיחה מאוחרת יותר / התקשר חזרה (כל שיחה חדשה לאותו אדם), התיק נסגר, או (לפי ההגדרה) עובד כבר תיעד שיחה איתו.
 function retryUnanswered() {
-  const hours = +(getSetting('retry_unanswered_hours') || 0); const max = +(getSetting('retry_unanswered_max') || 0);
-  if (!(hours > 0 && max > 0)) return 0;
+  const max = +(getSetting('retry_unanswered_max') || 0);
+  const mode = getSetting('retry_mode') || (+(getSetting('retry_unanswered_hours') || 0) > 0 ? 'hours' : 'daytime');
+  const hours = +(getSetting('retry_unanswered_hours') || 0);
+  if (!(max > 0) || (mode === 'hours' && !(hours > 0))) return 0;
+  const n0 = new Date();
+  let timeCond = '', tp = [];
+  if (mode === 'daytime') {
+    const days = Math.max(0, +(getSetting('retry_after_days') || 1));
+    const [hh, mm] = String(getSetting('retry_time') || '19:00').split(':').map(Number);
+    if (n0.getHours() * 60 + n0.getMinutes() < (hh || 0) * 60 + (mm || 0)) return 0; // עוד לא הגיעה השעה היום
+    timeCond = "julianday(date('now','localtime')) - julianday(date(v.created_at)) >= ?"; tp = [days];
+  } else { timeCond = "julianday('now','localtime') - julianday(v.updated_at) > ?"; tp = [hours / 24]; }
+  const skip = getSetting('retry_skip_worker') || 'call';
+  const workerTypes = skip === 'any' ? "('call','call_no_answer','note','payment_promise','payment','meeting','email','sms','status','followup','contact')" : "('call','call_no_answer')";
+  const workerCond = skip === 'none' ? '' : `AND NOT EXISTS (SELECT 1 FROM actions a WHERE a.user_id IS NOT NULL AND a.type IN ${workerTypes} AND a.created_at > v.created_at
+      AND (a.case_id = v.case_id OR instr(',' || replace(replace(replace(COALESCE(v.case_ids,''),'[',''),']',''),' ','') || ',', ',' || a.case_id || ',') > 0))`;
   const rows = db.prepare(`SELECT * FROM voice_calls v WHERE status = 'no_answer' AND trigger NOT IN ('login_code','warmup','inbound') AND COALESCE(attempt,1) <= ?
-    AND julianday('now','localtime') - julianday(updated_at) > ? AND NOT EXISTS (SELECT 1 FROM voice_calls w WHERE w.contact_id = v.contact_id AND w.id > v.id)`).all(max, hours / 24);
+    AND ${timeCond} AND NOT EXISTS (SELECT 1 FROM voice_calls w WHERE w.contact_id = v.contact_id AND w.id > v.id) ${workerCond}`).all(max, ...tp);
   let n = 0;
   for (const v of rows) {
     db.prepare(`INSERT INTO voice_calls (case_id, contact_id, phone, message_text, parts_json, event_ids, case_ids, menu_json, trigger, reminder_no, status, attempt, created_by, created_at, updated_at)
       VALUES (?,?,?,?,?,?,?,?,?,?, 'queued', ?, ?, ?, ?)`).run(v.case_id, v.contact_id, v.phone, v.message_text, v.parts_json, v.event_ids, v.case_ids, v.menu_json, v.trigger, v.reminder_no, (v.attempt || 1) + 1, v.created_by, now(), now());
     n++;
   }
+  if (n) console.log('[retry] queued', n);
   return n;
 }
 function markUnanswered() {

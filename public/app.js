@@ -1043,6 +1043,7 @@ async function renderSettings() {
   const { settings: s, email, phone: ph, stt, calendar: cal } = await api('GET', '/api/settings');
   const inp = (k, l, type = 'text', extra = '') => `<div class="field"><label>${l}</label><input type="${type}" name="${k}" value="${esc(s[k] || '')}" ${extra}></div>`;
   const ta = (k, l, rows = 2) => `<div class="field"><label>${l}</label><textarea name="${k}" rows="${rows}">${esc(s[k] || '')}</textarea></div>`;
+  if (!s.retry_mode) s.retry_mode = +(s.retry_unanswered_hours || 0) > 0 ? 'hours' : 'daytime'; // ברירת מחדל שתואמת למה שהיה
   const sel = (k, l, opts) => `<div class="field"><label>${l}</label><select name="${k}">${opts.map(([v, t]) => `<option value="${v}" ${String(s[k]) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`;
   const dayNames = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
   const days = String(s.voice_days || '').split(',');
@@ -1189,14 +1190,28 @@ async function renderSettings() {
       ${sel('show_hebrew_dates', 'תאריך עברי ליד כל תאריך', [['1', 'להציג'], ['0', 'לא להציג']])}
       ${sel('admin_home', 'דף הבית של המנהל', [['control', 'מסך בקרה'], ['today', 'היום שלי']])}
     </div></div>
+    <div class="card"><h2>🔁 חיוג חוזר אוטומטי – למי שלא ענה וגם לא התקשר חזרה</h2>
+      <p class="small muted">מי שקיבל צינתוק ולא ענה, וגם לא התקשר חזרה לקו – יקבל שוב את אותה הודעה, אוטומטית, לפי ההגדרות כאן.
+        <b>לא מחייגים שוב</b> אם: הוא ענה לשיחה אחרת או התקשר חזרה, התיק נסגר/הוסדר, או (לפי הבחירה למטה) עובד כבר תיעד שיחה איתו. לא פועל בשבת וחג.</p>
+      <div class="grid3">
+        ${sel('retry_unanswered_max', 'כמה פעמים לחייג שוב לכל היותר', [['0', 'כבוי – בלי חיוג חוזר'], ['1', 'פעם אחת'], ['2', 'פעמיים'], ['3', '3 פעמים'], ['4', '4 פעמים'], ['5', '5 פעמים']])}
+        ${sel('retry_mode', 'מתי לחייג שוב', [['daytime', 'אחרי כמה ימים, בשעה קבועה'], ['hours', 'אחרי כמה שעות']])}
+        ${sel('retry_skip_worker', 'אם עובד כבר טיפל באדם', [['call', 'לא לחייג אם עובד תיעד שיחת טלפון איתו (מומלץ)'], ['any', 'לא לחייג אם עובד תיעד כל פעולה בתיק'], ['none', 'לחייג בכל מקרה']])}
+      </div>
+      <div class="grid3" id="retryDay">
+        ${sel('retry_after_days', 'אחרי כמה ימים', [['1', 'למחרת'], ['0', 'באותו יום'], ['2', 'אחרי יומיים'], ['3', 'אחרי 3 ימים'], ['7', 'אחרי שבוע']])}
+        <div class="field"><label>באיזו שעה</label><input type="time" name="retry_time" value="${esc(s.retry_time || '19:00')}"></div>
+        <div class="field"><label>בחירה מהירה</label><div class="row"><button type="button" class="btn sm" data-rt="10:00">בוקר 10:00</button><button type="button" class="btn sm" data-rt="13:00">צהריים 13:00</button><button type="button" class="btn sm" data-rt="19:00">ערב 19:00</button></div></div>
+      </div>
+      <div class="grid3" id="retryHours">${inp('retry_unanswered_hours', 'אחרי כמה שעות', 'number', 'min="1" max="168" placeholder="3"')}</div>
+      <p class="small muted">דוגמה: קיבל צינתוק היום בצהריים ולא ענה ולא חזר → "למחרת" + "19:00" = מחר בערב יקבל שוב. השעה צריכה להיות בתוך שעות השליחה (🕯️ זמנים) – אחרת השיחה תחכה לבוקר. את מי שלא ענה ולא חזר רואים גם בסינון "🔕 לא ענה וגם לא התקשר חזרה" במסך התיקים.</p>
+    </div>
     <div class="card"><h2>שליחה חכמה וחיסכון ביחידות</h2><div class="grid2">
       ${inp('daily_call_limit', 'מקסימום שיחות ביום (0 = בלי הגבלה)', 'number', 'min="0" max="5000"')}
       ${inp('min_days_between_auto', 'הודעות אוטומטיות: לא יותר מאחת לאדם בכל X ימים (0 = בלי הגבלה)', 'number', 'min="0" max="60"')}
-      ${inp('retry_unanswered_hours', 'חיוג חוזר למי שלא ענה – אחרי X שעות (0 = כבוי)', 'number', 'min="0" max="168"')}
-      ${inp('retry_unanswered_max', 'כמה חיוגים חוזרים לכל היותר', 'number', 'min="0" max="5"')}
       ${inp('callback_same_minutes', 'מי שמתקשר בחזרה תוך X דקות – ישמע את אותה הודעה שקיבל (אחר כך: ההודעה המאוחדת)', 'number', 'min="2" max="120"')}
       ${sel('warm_check', 'לפני שליחה – לבדוק אם יש חלקים חדשים ולהציע שיחת חימום', [['1', 'כן (מומלץ)'], ['0', 'לא']])}
-    </div><p class="small muted">חיוג חוזר ומגבלת שיחות לא פועלים בשבת וחג ומחוץ לשעות השליחה – השיחות מחכות לחלון הבא.</p></div>
+    </div><p class="small muted">מגבלת שיחות לא פועלת בשבת וחג ומחוץ לשעות השליחה – השיחות מחכות לחלון הבא. חיוג חוזר למי שלא ענה – בקטגוריה 🤖 אוטומציות ותזכורות.</p></div>
     <div class="card"><h2>אבטחה</h2><div class="grid2">
       ${inp('session_days', 'כמה ימים להישאר מחובר במחשב (1–90)', 'number', 'min="1" max="90"')}
     </div></div>
@@ -1288,6 +1303,9 @@ async function renderSettings() {
     const g = (n) => (document.querySelector(`[name="${n}"]`) || {}).value;
     showPopup({ title: f(g('popup_title') || '🎙️ [שם] השאיר הודעה'), text: f(g('popup_text') || '📞 [טלפון]\n[תמלול]'), link: '#/voice' }, { sound: g('popup_sound') !== '0', seconds: +(g('popup_seconds') || 0) }); }; }
   { const h = document.querySelector('[name="work_days"]'); document.querySelectorAll('[data-wd]').forEach((c) => (c.onchange = () => { h.value = [...document.querySelectorAll('[data-wd]:checked')].map((x) => x.dataset.wd).join(','); })); }
+  { const m = form.querySelector('[name=retry_mode]'); const tog = () => { const d = (m && m.value) !== 'hours'; const a = document.getElementById('retryDay'), b = document.getElementById('retryHours'); if (a) a.hidden = !d; if (b) b.hidden = d; };
+    if (m) { m.addEventListener('change', tog); tog(); }
+    form.querySelectorAll('[data-rt]').forEach((b) => (b.onclick = () => { form.querySelector('[name=retry_time]').value = b.dataset.rt; })); }
   if (document.getElementById('testMail')) document.getElementById('testMail').onclick = async () => {
     try { await save(); await api('POST', '/api/settings/test-email', { to: document.getElementById('testTo').value }); toast('מייל הבדיקה נשלח – השליחה הופעלה'); renderSettings(); } catch (err) { toast(err.message, true); }
   };
@@ -1346,7 +1364,7 @@ const SET_CATS = [
   ['phone', '📞 טלפון ושיחות', ['המוקד הטלפוני', 'שליחה חכמה', 'הודעות קוליות – ימות המשיח', 'זמני שיחה']],
   ['times', '🕯️ זמנים, שבת וחג', ['זמני שליחת', 'שבת וחג', 'ימי עבודה']],
   ['casework', '🗂️ טיפול בתיקים', ['טיפול בתיקים']],
-  ['auto', '🤖 אוטומציות ותזכורות', ['הודעה חודשית', 'התראה על אמצעי תשלום', 'שעות התזכורות']],
+  ['auto', '🤖 אוטומציות ותזכורות', ['הודעה חודשית', 'התראה על אמצעי תשלום', 'שעות התזכורות', 'חיוג חוזר']],
   ['autopage', '📋 מצב התזכורות והרצה', null, '#/settings/automation'],
   ['stt', '🎙️ תמלול', ['תמלול']],
   ['security', '🔑 כניסה ואבטחה', ['דרכי כניסה', 'אבטחה']],
