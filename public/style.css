@@ -489,3 +489,20 @@ main:has(.case-layout) { max-width: min(95vw, 1700px); }
 .statement .st-sign { margin-top: 28px; }
 @media (max-width: 800px) { .rep-2col { grid-template-columns: 1fr; } }
 @media print { .report .stat, .rep-grp, .day-chart .dcb, .rep-table th, .statement .st-sum { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .rep-table tr { break-inside: avoid; } .rep-grp { break-after: avoid; } }
+/* ---------- צבעי הדוחות (הגדרות ← עיצוב): צבעוני / רגוע / שחור-לבן ---------- */
+.report { --rc: var(--rep-c, var(--primary)); }
+.report .rep-head, .report .rep-head2 { border-bottom-color: var(--rc); }
+.report .rep-head h1, .report .rep-head2 h1 { color: var(--rc); }
+.report .rep-group { background: var(--rc); }
+body[data-rep="calm"] .report .stat, body[data-rep="bw"] .report .stat { border-top: 1px solid var(--border); border-color: var(--border); }
+body[data-rep="calm"] .report .stat .v { color: var(--rc); }
+body[data-rep="calm"] .report .rep-grp, body[data-rep="bw"] .report .rep-grp { background: transparent; border: 0; border-bottom: 2px solid var(--rc); border-radius: 0; padding: 4px 0; color: var(--rc); }
+body[data-rep="calm"] .report .rep-group, body[data-rep="bw"] .report .rep-group { background: transparent; color: var(--rc); border-bottom: 2px solid var(--rc); border-radius: 0; padding: 4px 0; }
+body[data-rep="calm"] .report .ok-txt, body[data-rep="bw"] .report .ok-txt,
+body[data-rep="calm"] .report .overdue, body[data-rep="bw"] .report .overdue { color: inherit; }
+body[data-rep="calm"] .report .pbar i, body[data-rep="calm"] .report .day-chart .dcb { background: var(--rc); }
+body[data-rep="bw"] .report { --rc: var(--rep-c, #111); }
+body[data-rep="bw"] .report .pbar i, body[data-rep="bw"] .report .day-chart .dcb { background: #555; }
+body[data-rep="bw"] .report .rep-logo { filter: grayscale(1); background: #f3f4f6; }
+body[data-rep="bw"] .report .rep-table th { background: #f3f4f6 !important; color: #111; }
+body[data-rep="bw"] .report .rep-table tbody tr:nth-child(even) { background: #fafafa; }

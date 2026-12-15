@@ -79,6 +79,9 @@ function applyDesign(p) {
   document.body.style.zoom = p.zoom && +p.zoom !== 100 ? String(+p.zoom / 100) : '';
   let dense = false; try { dense = localStorage.getItem('dense') === '1'; } catch (_) { /* */ }
   document.body.classList.toggle('dense', dense);
+  // צבעי הדוחות: צבעוני / רגוע (צבע אחד) / שחור-לבן, וצבע ראשי לדוחות
+  if (p.repStyle !== undefined) document.body.dataset.rep = p.repStyle || 'color';
+  if (p.repColor !== undefined) { if (p.repColor) h.style.setProperty('--rep-c', p.repColor); else h.style.removeProperty('--rep-c'); }
 }
 // מתג "רגיל / צפוף" לטבלאות – נשמר בדפדפן של כל עובד
 function densityToggle() {
@@ -1094,7 +1097,10 @@ async function renderSettings() {
         ${sel('ui_zoom', 'גודל התצוגה (כתב וכפתורים)', [['', 'רגיל (100%)'], ['90', 'קטן (90%)'], ['110', 'גדול (110%)'], ['120', 'גדול מאוד (120%)']])}
         ${sel('ui_icons', 'אייקונים בתפריטים', [['1', 'אייקונים אחידים'], ['0', 'בלי אייקונים']])}
         ${sel('ui_anim', 'אנימציות (חלונות נפתחים בהחלקה, "וי" בשמירה)', [['1', 'פעילות'], ['0', 'כבויות']])}
+        ${sel('rep_style', 'צבעי הדוחות (PDF והדפסה)', [['', 'צבעוני – ירוק/כחול/אדום לכל מצב'], ['calm', 'רגוע – צבע אחד בלבד, מאופק'], ['bw', 'שחור-לבן – נקי, טוב להדפסה']])}
+        ${sel('rep_color', 'הצבע הראשי של הדוחות', [['', 'כמו צבע התוכנה'], ['#0b3b8c', 'כחול'], ['#1e293b', 'כחול-אפור כהה'], ['#14532d', 'ירוק כהה'], ['#7f1d1d', 'בורדו'], ['#78350f', 'חום'], ['#374151', 'אפור'], ['#111111', 'שחור']])}
       </div>
+      <p class="small muted" style="margin:0 0 6px">${'<a href="#/reports">לראות איך הדוחות נראים ←</a>'} · הצבע הראשי משמש גם לכותרות בקובץ ה-Excel.</p>
       <div class="row" style="margin:8px 0"><button type="button" class="btn install-btn">📲 התקנת התוכנה כאפליקציה במחשב הזה</button><span class="small muted">יופיע אייקון בשולחן העבודה, והתוכנה תיפתח בחלון משלה – בלי שורת כתובת. כל עובד מתקין במחשב/בטלפון שלו (הכפתור מופיע לו גם בראש המסך).</span></div>
       <p class="small muted">את הצבע הראשי אפשר לשנות בנוסף ב"כללי ומראה". צפיפות הטבלאות (רגיל / צפוף) – כל עובד בוחר לעצמו, בכפתור שליד הטבלה.</p>
     </div>
@@ -1313,7 +1319,7 @@ async function renderSettings() {
   // צבע ותאריך עברי – מתעדכנים מיד, עוד לפני השמירה
   const acc = form.querySelector('[name=accent_color]'); if (acc) acc.onchange = () => applyAccent(acc.value);
   // תצוגה חיה של העיצוב לפני שמירה
-  ['ui_theme', 'ui_zoom', 'ui_icons', 'ui_anim'].forEach((n) => { const el = form.querySelector(`[name=${n}]`); if (el) el.onchange = () => applyDesign({ theme: form.querySelector('[name=ui_theme]').value, zoom: form.querySelector('[name=ui_zoom]').value, anim: form.querySelector('[name=ui_anim]').value !== '0' }); });
+  ['ui_theme', 'ui_zoom', 'ui_icons', 'ui_anim', 'rep_style', 'rep_color'].forEach((n) => { const el = form.querySelector(`[name=${n}]`); if (el) el.onchange = () => applyDesign({ theme: form.querySelector('[name=ui_theme]').value, zoom: form.querySelector('[name=ui_zoom]').value, anim: form.querySelector('[name=ui_anim]').value !== '0', repStyle: form.querySelector('[name=rep_style]').value, repColor: form.querySelector('[name=rep_color]').value }); });
   const refreshPrefs = async () => { try { const r = await api('GET', '/api/me'); state.prefs = r.prefs || {}; applyAccent(state.prefs.accent); applyDesign(state.prefs); } catch (_) { /* */ } };
   document.getElementById('sf').onsubmit = async (e) => { e.preventDefault(); try { await save(); await refreshPrefs(); toast('ההגדרות נשמרו'); renderSettings(); } catch (err) { toast(err.message, true); } };
   { const st = document.getElementById('pushState');

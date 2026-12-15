@@ -111,7 +111,7 @@ async function excel(sc, f) {
     const ws = wb.addWorksheet(name, { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }] });
     ws.columns = cols.map(([header, key, width]) => ({ header, key, width: width || 16 }));
     ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B3B8C' } };
+    ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + (/^#[0-9a-f]{6}$/i.test(getSetting('rep_color') || '') ? getSetting('rep_color').slice(1).toUpperCase() : (getSetting('rep_style') === 'bw' ? '333333' : '0B3B8C')) } };
     rows.forEach((r) => ws.addRow(r));
     for (const k of money) ws.getColumn(k).numFmt = '₪#,##0.00';
     ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } };
