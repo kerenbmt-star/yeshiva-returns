@@ -13,6 +13,12 @@ const srcLabel = (r) => [r.source_name, r.charge_items].filter(Boolean).join(' �
 // סכום שעדיין פתוח בתיק (בתיק סגור – הסכום המלא), ופירוט קצר לפי הוראה: ✓ הוסדר / • פתוח
 const caseClosed = (r) => ['resolved', 'unresolvable'].includes(r.status);
 const caseOpenAmt = (r) => (caseClosed(r) || r.open_amount == null ? r.total_amount : r.open_amount);
+// שורה קצרה אחת לפי הסוג (המוסד): כמה הוראות, כמה נשאר, וכמה הוסדרו – בלי לפרט כל סעיף
+function typeSummary(r) {
+  if (!(r.events_count > 1) || caseClosed(r)) return '';
+  const open = r.events_count - (r.resolved_events || 0);
+  return `<div class="tsum" title="${esc(srcLabel(r))}">${open} הוראות · נשאר ${money(r.open_amount)}${r.resolved_events ? ` · <span class="ok-txt">✓ ${r.resolved_events} הוסדרו</span>` : ''}</div>`;
+}
 function caseBreakdown(r, max = 3) {
   // סיכום לפי סעיף: כמה הוראות עוד פתוחות בכל סעיף וכמה כסף נשאר, ומה כבר הוסדר
   const ev = String(r.ev_breakdown || '').split('|').filter(Boolean).map((x) => { const [it, a, st] = x.split('~'); return { it, a: +a, done: st && st !== 'open' }; });
@@ -504,7 +510,7 @@ async function loadTable() {
     <td class="nowrap">${esc(r.external_id)}</td>
     <td class="nowrap">${phone(r.phone1 || r.phone2 || r.phone3)}</td>
     <td class="num"><strong>${r.source_kind === 'payment_methods' && !r.total_amount ? '—' : money(caseOpenAmt(r))}</strong>${!caseClosed(r) && r.resolved_events ? `<div class="pbar" title="הוסדר ${money(r.resolved_amount)} מתוך ${money(r.total_amount)}"><i style="width:${Math.round((100 * r.resolved_amount) / (r.total_amount || 1))}%"></i></div><div class="small ok-txt">✓ הוסדר ${Math.round((100 * r.resolved_amount) / (r.total_amount || 1))}% · ${money(r.resolved_amount)}</div>` : ''}</td>
-    <td>${caseBreakdown(r) ? `<div class="small muted">${esc(r.source_name || '')}</div>${caseBreakdown(r)}` : `<div class="reasons" title="${esc(srcLabel(r))}">${esc(srcLabel(r))}</div>`}</td>
+    <td><div class="reasons" title="${esc(srcLabel(r))}">${esc(r.events_count > 1 ? (r.source_name || srcLabel(r)) : srcLabel(r))}</div>${typeSummary(r)}</td>
     <td><div class="reasons" title="${esc(r.reasons || r.methods)}">${esc(r.reasons || r.methods || '')}</div></td>
     <td>${r.status === 'new' ? '' : badge(r.status)}${voiceTag(r)}</td>
     <td class="nowrap">${r.assignee ? esc(r.assignee) : '<span class="muted">—</span>'}</td>
