@@ -2401,7 +2401,7 @@ async function renderReport() {
       <select id="rSrc" class="inline-select"><option value="">כל המוסדות</option>${state.sources.map((x) => `<option value="${x.id}" ${String(x.id) === f.source ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
       <button class="btn primary" id="rPrint">🖨️ שמירה כ-PDF / הדפסה</button></div></div>
     <div class="report">
-      <div class="rep-head rep-head2"><img class="rep-logo" src="/favicon.ico" alt=""><div><h1>${esc(d.org || state.orgName)} – דוח החזרות הוראות קבע</h1><p>${d.onlyOpen ? 'תיקים פתוחים' : 'כל התיקים'} · הופק ב-${fdate(d.generated_at)}${state.heb ? ' · ' + esc(state.heb.date) : ''}</p></div></div>
+      <div class="rep-head rep-head2"><img class="rep-logo" src="/favicon.ico" alt="" onerror="this.remove()"><div><h1>${esc(d.org || state.orgName)} – דוח החזרות הוראות קבע</h1><p>${d.onlyOpen ? 'תיקים פתוחים' : 'כל התיקים'} · הופק ב-${fdate(d.generated_at)}${state.heb ? ' · ' + esc(state.heb.date) : ''}</p></div></div>
       <div class="stat-row"><div class="stat"><div class="v">${d.cases.length}</div><div class="l">תיקים</div></div><div class="stat"><div class="v">${money(d.onlyOpen ? sum(d.cases) : d.cases.reduce((a, c) => a + (c.total_amount || 0), 0))}</div><div class="l">${d.onlyOpen ? 'סכום פתוח לתשלום' : 'סכום כולל (כל התיקים)'}</div></div>
         ${byStatus.map(([k, n]) => `<div class="stat"><div class="v">${n}</div><div class="l">${STATUSES[k]}</div></div>`).join('')}</div>
       ${(d.summary || []).length ? `<h2 class="rep-group">סיכום לפי מוסד – פתוח מול הוסדר</h2>
@@ -2439,7 +2439,7 @@ function printWithFooter() {
   st.textContent = `@media print { @page { @bottom-right { content: "${(state.orgName || '').replace(/"/g, '')} · הופק ${when}"; font-size: 8.5pt; color: #6b7280; } @bottom-left { content: "עמוד " counter(page) " מתוך " counter(pages); font-size: 8.5pt; color: #6b7280; } } }`;
   window.print();
 }
-const repHead = (title, sub) => `<div class="rep-head rep-head2"><img class="rep-logo" src="/favicon.ico" alt=""><div><h1>${esc(state.orgName || '')} – ${esc(title)}</h1><p>${sub}${state.heb ? ' · ' + esc(state.heb.date) : ''}</p></div></div>`;
+const repHead = (title, sub) => `<div class="rep-head rep-head2"><img class="rep-logo" src="/favicon.ico" alt="" onerror="this.remove()"><div><h1>${esc(state.orgName || '')} – ${esc(title)}</h1><p>${sub}${state.heb ? ' · ' + esc(state.heb.date) : ''}</p></div></div>`;
 const kpiBox = (v, l, cls = '') => `<div class="stat ${cls}"><div class="v">${v}</div><div class="l">${l}</div></div>`;
 const pbarHtml = (pct) => `<span class="pbar rep-pbar"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i></span> ${pct}%`;
 async function renderReports() {
@@ -2458,9 +2458,9 @@ async function renderReports() {
         ${kpiBox(money(k.done_amt), `הוסדר מתוך ${money(k.total)}`, 'st-ok')}${kpiBox(money(k.open_amt), 'עוד פתוח', 'st-open')}${kpiBox(k.pct + '%', 'מהסכום הוסדר')}</div>
       ${groups.map(([st, list]) => `<h2 class="rep-grp rg-${st}">${STATE_HE[st][0]} · ${list.length} תיקים · ${st === 'done' ? money(list.reduce((a, r) => a + r.done_amt, 0)) : `נשאר ${money(list.reduce((a, r) => a + r.open_amt, 0))}`}</h2>
         <table class="rep-table"><thead><tr><th>שם</th><th>מזהה</th><th>טלפון</th><th>מוסד</th><th class="num">חזר</th><th class="num">הוסדר</th><th class="num">נשאר</th><th>התקדמות</th><th>${st === 'done' ? 'הוסדר ב' : 'מה נשאר'}</th><th>מטפל</th></tr></thead><tbody>
-        ${list.map((r) => `<tr><td><strong>${esc(r.full_name || '')}</strong></td><td>${esc(r.external_id || '')}</td><td><span class="ltr">${esc(r.phone1 || '')}</span></td><td>${esc(r.source_name || '')}</td>
+        ${list.map((r) => `<tr><td><strong>${esc(r.full_name || '')}</strong></td><td>${esc(r.external_id || '')}</td><td class="nowrap"><span class="ltr">${esc(r.phone1 || '')}</span></td><td>${esc(r.source_name || '')}</td>
           <td class="num">${money(r.total)}<div class="small muted">${r.n} הוראות</div></td><td class="num ok-txt">${money(r.done_amt)}</td><td class="num">${r.open_amt ? `<strong>${money(r.open_amt)}</strong>` : '—'}</td>
-          <td class="nowrap">${pbarHtml(r.pct)}</td><td class="small">${st === 'done' ? (r.done_at ? fdate(r.done_at) : '') : esc(r.open_items || '')}</td><td>${esc(r.worker || '—')}</td></tr>`).join('')}</tbody></table>`).join('') || '<div class="empty">אין תיקים לפי הסינון</div>'}`;
+          <td class="nowrap">${pbarHtml(r.pct)}</td><td class="small">${st === 'done' ? (r.done_at ? fdate(String(r.done_at).slice(0, 10)) : '') : esc(r.open_items || '')}</td><td>${esc(r.worker || '—')}</td></tr>`).join('')}</tbody></table>`).join('') || '<div class="empty">אין תיקים לפי הסינון</div>'}`;
   } else if (f.type === 'period') {
     const k = d.kpi, max = Math.max(1, ...d.days.map((x) => x.amt));
     body = `${repHead('דוח גבייה לתקופה', `${esc(srcName)} · מה הוסדר בין ${fdate(d.from)} ל-${fdate(d.to)} · הופק ${fdate(d.generated_at)}`)}

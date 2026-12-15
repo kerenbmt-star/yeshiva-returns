@@ -506,3 +506,26 @@ body[data-rep="bw"] .report .pbar i, body[data-rep="bw"] .report .day-chart .dcb
 body[data-rep="bw"] .report .rep-logo { filter: grayscale(1); background: #f3f4f6; }
 body[data-rep="bw"] .report .rep-table th { background: #f3f4f6 !important; color: #111; }
 body[data-rep="bw"] .report .rep-table tbody tr:nth-child(even) { background: #fafafa; }
+/* ---------- הדפסת דוחות: הכל נכנס בעמוד A4, בלי מספרים שבורחים ---------- */
+@media print {
+  html, body { width: auto !important; zoom: 1 !important; }
+  main, .report { max-width: none !important; width: 100% !important; overflow: visible !important; margin: 0 !important; }
+  .report { font-size: 9pt; }
+  .rep-head2 h1 { font-size: 15pt; } .rep-head2 p { font-size: 8.5pt; }
+  .rep-logo { width: 38px; height: 38px; }
+  .report .stat-row { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 5px; margin-bottom: 10px; }
+  .report .stat { padding: 5px 6px; border-radius: 6px; min-width: 0; }
+  .report .stat .v { font-size: 12pt; white-space: nowrap; }
+  .report .stat .l { font-size: 7.5pt; line-height: 1.25; }
+  .rep-table { table-layout: auto; width: 100% !important; font-size: 8pt; }
+  .rep-table th, .rep-table td { padding: 3px 4px !important; }
+  .rep-table th { white-space: normal; font-size: 7.5pt; line-height: 1.2; }
+  .rep-table td { word-break: normal; overflow-wrap: anywhere; }
+  .rep-table td.num, .rep-table td.nowrap, .rep-table .ltr { white-space: nowrap; overflow-wrap: normal; }
+  .rep-table .small { font-size: 7pt; }
+  .rep-pbar { display: none !important; }
+  .rep-grp, .rep-group { font-size: 10.5pt; margin: 10px 0 5px; }
+  .rep-2col { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .day-chart { height: 90px; }
+  .statement { font-size: 10.5pt; }
+}
