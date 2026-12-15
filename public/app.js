@@ -339,7 +339,7 @@ async function renderDashboard() {
   $app.innerHTML = shell('cases', `
     <div class="page-head"><div><h1>כל התיקים</h1>
       <p class="sub">${stats.lastImport ? `ייבוא אחרון: ${esc(stats.lastImport.filename)} (${fdate(stats.lastImport.created_at)})` : 'טרם יובאו נתונים'}</p></div>
-      <div class="row">${can('add_manual') ? '<button class="btn" id="addManual">הוספת תיק ידנית</button>' : ''}${can('export') ? '<a class="btn" href="/api/export.xlsx">ייצוא ל-Excel</a><a class="btn" href="#/report">🖨️ דוח PDF</a>' : ''}${can('import') ? '<a class="btn primary" href="#/import">ייבוא קובץ חודשי</a>' : ''}</div></div>
+      <div class="row">${can('add_manual') ? '<button class="btn" id="addManual">הוספת תיק ידנית</button>' : ''}${can('export') ? '<a class="btn" href="/api/export.xlsx">ייצוא ל-Excel</a><a class="btn primary-soft" href="#/reports">📑 דוחות</a>' : ''}${can('import') ? '<a class="btn primary" href="#/import">ייבוא קובץ חודשי</a>' : ''}</div></div>
     ${!stats.lastImport ? `<div class="notice info">אין עדיין נתונים במערכת. ${isAdmin() ? '<a href="#/import">העלו את קובץ ההחזרות החודשי</a> כדי ליצור תיקים.' : 'מנהל המערכת צריך להעלות את קובץ ההחזרות החודשי.'}</div>` : ''}
     <div class="kpis">
       <div class="kpi" data-view="open"><div class="label">תיקים פתוחים</div><div class="value">${stats.open_cases || 0}</div><div class="hint">${state.unassigned ? `${state.unassigned} ללא מטפל` : '&nbsp;'}</div></div>
@@ -1425,7 +1425,7 @@ const MAIL_ROWS = [
   ]],
   ['👔 למנהל', [
     { k: 'mail_admin_daily', name: 'דשבורד יומי', who: 'המנהלים', when: (n) => `ימים א'–ה' בשעה ${n('morning_hour', 8, 5, 12)}:00 – מצב לפי מוסד ולפי עובד` },
-    { k: 'mail_weekly', name: 'סיכום שבועי', who: 'המנהלים', when: (n, sv) => `כל יום ${sv('mail_weekly_day', [['5', 'שישי'], ['0', 'ראשון'], ['4', 'חמישי']])}` },
+    { k: 'mail_weekly', name: 'סיכום שבועי', who: 'המנהלים', when: (n, sv) => `כל יום ${sv('mail_weekly_day', [['5', 'שישי'], ['0', 'ראשון'], ['4', 'חמישי']])} בבוקר – כמה הוסדר השבוע, מצב כללי ולפי עובד · ${sv('mail_weekly_excel', [['1', 'עם קובץ Excel מלא מצורף'], ['0', 'בלי קובץ מצורף']])}` },
     { k: 'mail_escalation', name: 'תיקים באיחור', who: 'המנהלים', when: (n) => `פעם ביום – תיקים שמועד המעקב שלהם עבר ב-${n('escalate_days', 7, 1, 60)} ימים ומעלה` },
     { k: 'mail_worker_alert', name: 'עובד שלא טיפל', who: 'המנהלים', when: (n) => `פעם ביום – עובד עם ${n('mail_worker_alert_min', 5, 1, 100)} תיקים ומעלה שלא נגעו בהם ${n('mail_worker_alert_days', 5, 1, 60)} ימים` },
     { k: 'mail_failures', name: 'תקלות', who: 'המנהלים', when: () => 'פעם ביום בבוקר (שיחות שנכשלו, ייבוא עם שגיאות) · מיד אם ימות המשיח חוסמים' },
@@ -1845,6 +1845,8 @@ async function route() {
     else if (h.startsWith('#/workers')) await renderWorkers();
     else if (h.startsWith('#/import') && can('import')) await renderImport();
     else if (h.startsWith('#/settings') && isAdmin()) await renderSettings();
+    else if (h.startsWith('#/reports') && can('export')) await renderReports();
+    else if (h.startsWith('#/statement/')) await renderStatement(+h.split('/')[2]);
     else if (h.startsWith('#/report') && can('export')) await renderReport();
     else if (h.startsWith('#/today') || !can('control') || (state.prefs && state.prefs.adminHome === 'today')) await renderToday();
     else await renderControl(); // דף הבית: מסך בקרה (למי שיש לו הרשאה)
@@ -2321,7 +2323,7 @@ async function renderPerson(id) {
   const openAmt = open.reduce((a, c) => a + (c.total_amount || 0), 0);
   const DIG = { 1: 'השאיר הודעה', 2: 'עבר למשרד' };
   $app.innerHTML = shell('people', `
-    <div class="page-head"><div><a href="#/people" class="small">→ לכל אנשי הקשר</a><h1>${esc(ct.full_name || '')} ${can('edit_contacts') ? '<button class="btn sm" id="pEdit">עריכת פרטים</button>' : ''}</h1>
+    <div class="page-head"><div><a href="#/people" class="small">→ לכל אנשי הקשר</a><h1>${esc(ct.full_name || '')} ${can('edit_contacts') ? '<button class="btn sm" id="pEdit">עריכת פרטים</button>' : ''} <a class="btn sm" href="#/statement/${ct.id}" title="מכתב מסודר: מה חזר, מה הוסדר ומה נשאר – להדפסה או PDF">📄 דף חשבון</a></h1>
       <p class="sub">מזהה ${esc(ct.external_id)} · ${[ct.phone1, ct.phone2, ct.phone3].filter(Boolean).map((p) => `<span class="ltr">${esc(p)}</span>`).join(' · ') || 'אין טלפון'}${ct.city ? ' · ' + esc(ct.city) : ''}</p></div></div>
     <div class="kpis">
       <div class="kpi"><div class="label">תיקים פתוחים</div><div class="value">${open.length}</div><div class="hint">מתוך ${d.cases.length} תיקים</div></div>
@@ -2420,6 +2422,120 @@ async function renderReport() {
     st.textContent = `@media print { @page { @bottom-right { content: "${(state.orgName || '').replace(/"/g, '')} · הופק ${when}"; font-size: 8.5pt; color: #6b7280; } @bottom-left { content: "עמוד " counter(page) " מתוך " counter(pages); font-size: 8.5pt; color: #6b7280; } } }`;
     window.print();
   };
+}
+
+// ---------- מחולל דוחות: בוחרים סוג, תקופה ומסננים – PDF להדפסה או Excel ----------
+const REP_TYPES = [['progress', '📈 התקדמות לפי תיקים'], ['period', '💰 גבייה לתקופה'], ['workers', '👷 לפי עובד'], ['monthly', '📅 השוואה חודשית']];
+const STATE_HE = { done: ['הושלם לגמרי', 's-ok'], partial: ['הוסדר חלקית', 's-part'], open: ['לא הוסדר', 's-open'], closed: ['נסגר ללא תשלום', 's-closed'] };
+function printWithFooter() {
+  let st = document.getElementById('printFoot'); if (!st) { st = document.createElement('style'); st.id = 'printFoot'; document.head.appendChild(st); }
+  const when = `${new Date().toLocaleDateString('he-IL')}${state.heb ? ' · ' + state.heb.date : ''}`.replace(/"/g, '');
+  st.textContent = `@media print { @page { @bottom-right { content: "${(state.orgName || '').replace(/"/g, '')} · הופק ${when}"; font-size: 8.5pt; color: #6b7280; } @bottom-left { content: "עמוד " counter(page) " מתוך " counter(pages); font-size: 8.5pt; color: #6b7280; } } }`;
+  window.print();
+}
+const repHead = (title, sub) => `<div class="rep-head rep-head2"><img class="rep-logo" src="/favicon.ico" alt=""><div><h1>${esc(state.orgName || '')} – ${esc(title)}</h1><p>${sub}${state.heb ? ' · ' + esc(state.heb.date) : ''}</p></div></div>`;
+const kpiBox = (v, l, cls = '') => `<div class="stat ${cls}"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+const pbarHtml = (pct) => `<span class="pbar rep-pbar"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i></span> ${pct}%`;
+async function renderReports() {
+  await Promise.all([loadSources(), loadUsers()]);
+  const f = state.reps || (state.reps = { type: 'progress', source: '', worker: '', state: '', from: '', to: '', month: '' });
+  const q = new URLSearchParams(Object.fromEntries(Object.entries(f).filter(([k, v]) => k !== 'type' && v)));
+  const d = await api('GET', `/api/reports/${f.type}?` + q);
+  const range = (a, b) => (a || b ? `${a ? fdate(a) : 'מההתחלה'} – ${b ? fdate(b) : 'היום'}` : 'כל התקופה');
+  const srcName = f.source ? ((state.sources.find((x) => String(x.id) === f.source) || {}).name || '') : 'כל המוסדות';
+  let body = '';
+  if (f.type === 'progress') {
+    const k = d.kpi;
+    const groups = ['done', 'partial', 'open', 'closed'].map((st) => [st, d.rows.filter((r) => r.state === st)]).filter(([, l]) => l.length);
+    body = `${repHead('דוח התקדמות לפי תיקים', `${esc(srcName)} · תיקים שנפתחו: ${range(f.from, f.to)} · הופק ${fdate(d.generated_at)}`)}
+      <div class="stat-row">${kpiBox(k.cases, 'תיקים')}${kpiBox(k.done, 'הושלמו לגמרי', 'st-ok')}${kpiBox(k.partial, 'הוסדרו חלקית', 'st-part')}${kpiBox(k.open, 'לא הוסדרו', 'st-open')}
+        ${kpiBox(money(k.done_amt), `הוסדר מתוך ${money(k.total)}`, 'st-ok')}${kpiBox(money(k.open_amt), 'עוד פתוח', 'st-open')}${kpiBox(k.pct + '%', 'מהסכום הוסדר')}</div>
+      ${groups.map(([st, list]) => `<h2 class="rep-grp rg-${st}">${STATE_HE[st][0]} · ${list.length} תיקים · ${st === 'done' ? money(list.reduce((a, r) => a + r.done_amt, 0)) : `נשאר ${money(list.reduce((a, r) => a + r.open_amt, 0))}`}</h2>
+        <table class="rep-table"><thead><tr><th>שם</th><th>מזהה</th><th>טלפון</th><th>מוסד</th><th class="num">חזר</th><th class="num">הוסדר</th><th class="num">נשאר</th><th>התקדמות</th><th>${st === 'done' ? 'הוסדר ב' : 'מה נשאר'}</th><th>מטפל</th></tr></thead><tbody>
+        ${list.map((r) => `<tr><td><strong>${esc(r.full_name || '')}</strong></td><td>${esc(r.external_id || '')}</td><td><span class="ltr">${esc(r.phone1 || '')}</span></td><td>${esc(r.source_name || '')}</td>
+          <td class="num">${money(r.total)}<div class="small muted">${r.n} הוראות</div></td><td class="num ok-txt">${money(r.done_amt)}</td><td class="num">${r.open_amt ? `<strong>${money(r.open_amt)}</strong>` : '—'}</td>
+          <td class="nowrap">${pbarHtml(r.pct)}</td><td class="small">${st === 'done' ? (r.done_at ? fdate(r.done_at) : '') : esc(r.open_items || '')}</td><td>${esc(r.worker || '—')}</td></tr>`).join('')}</tbody></table>`).join('') || '<div class="empty">אין תיקים לפי הסינון</div>'}`;
+  } else if (f.type === 'period') {
+    const k = d.kpi, max = Math.max(1, ...d.days.map((x) => x.amt));
+    body = `${repHead('דוח גבייה לתקופה', `${esc(srcName)} · מה הוסדר בין ${fdate(d.from)} ל-${fdate(d.to)} · הופק ${fdate(d.generated_at)}`)}
+      <div class="stat-row">${kpiBox(money(k.amt), 'הוסדר בתקופה', 'st-ok')}${kpiBox(k.n, 'הוראות שהוסדרו')}${kpiBox(k.cases, 'אנשים / תיקים ששילמו')}${kpiBox(k.closed, 'תיקים שנסגרו לגמרי')}</div>
+      ${d.days.length ? `<h2 class="rep-grp">לפי ימים</h2><div class="day-chart">${d.days.map((x) => `<div class="dc" title="${fdate(x.k)}: ${money(x.amt)} (${x.n})"><div class="dcb" style="height:${Math.round((x.amt / max) * 100)}%"></div><span>${x.k.slice(8, 10)}/${x.k.slice(5, 7)}</span></div>`).join('')}</div>` : ''}
+      <div class="rep-2col"><div><h2 class="rep-grp">לפי מוסד</h2><table class="rep-table"><thead><tr><th>מוסד</th><th class="num">הוסדר</th><th class="num">הוראות</th></tr></thead><tbody>${d.bySource.map((x) => `<tr><td>${esc(x.k)}</td><td class="num ok-txt">${money(x.amt)}</td><td class="num">${x.n}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">אין</td></tr>'}</tbody></table></div>
+        <div><h2 class="rep-grp">לפי עובד</h2><table class="rep-table"><thead><tr><th>עובד</th><th class="num">הוסדר</th><th class="num">הוראות</th></tr></thead><tbody>${d.byWorker.map((x) => `<tr><td>${esc(x.k)}</td><td class="num ok-txt">${money(x.amt)}</td><td class="num">${x.n}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">אין</td></tr>'}</tbody></table></div></div>
+      <h2 class="rep-grp">פירוט ההסדרות</h2><table class="rep-table"><thead><tr><th>תאריך</th><th>שם</th><th>מוסד</th><th>סעיף</th><th class="num">סכום</th><th>מטפל</th></tr></thead><tbody>
+        ${d.list.map((x) => `<tr><td class="nowrap">${fdate(x.day)}</td><td><strong>${esc(x.full_name || '')}</strong></td><td>${esc(x.source_name || '')}</td><td>${esc(x.item)}</td><td class="num ok-txt">${money(x.amount)}</td><td>${esc(x.worker || '—')}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">לא הוסדר כלום בתקופה הזו</td></tr>'}</tbody></table>`;
+  } else if (f.type === 'workers') {
+    body = `${repHead('דוח לפי עובד', `${esc(srcName)} · ${range(f.from, f.to)} · הופק ${fdate(d.generated_at)}`)}
+      <table class="rep-table"><thead><tr><th>עובד</th><th class="num">תיקים</th><th class="num">פתוחים</th><th class="num">נסגרו${f.from || f.to ? ' בתקופה' : ''}</th><th class="num">הוסדר${f.from || f.to ? ' בתקופה' : ''}</th><th>אחוז הסדרה (מסכום התיקים שלו)</th><th class="num">שיחות שתיעד</th><th class="num">באיחור</th></tr></thead><tbody>
+      ${d.rows.map((r) => `<tr><td><strong>${esc(r.name)}</strong></td><td class="num">${r.cases}</td><td class="num">${r.open}</td><td class="num">${r.closed}</td><td class="num ok-txt">${money(r.done_amt)}</td><td class="nowrap">${pbarHtml(r.pct)}</td><td class="num">${r.calls}</td><td class="num ${r.late ? 'overdue' : ''}">${r.late}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">אין נתונים</td></tr>'}</tbody></table>`;
+  } else {
+    const a = d.prev, b = d.cur;
+    const ch = (x, y, good = 'up', pts = false) => { if (!x && !y) return '—'; const diff = pts ? y - x : x ? Math.round(((y - x) / x) * 100) : 100; const up = diff > 0; const ok = good === 'up' ? up : !up;
+      return diff === 0 ? '<span class="muted">ללא שינוי</span>' : `<span class="${ok ? 'ok-txt' : 'overdue'}">${up ? '▲' : '▼'} ${Math.abs(diff)}${pts ? ' נק׳' : '%'}</span>`; };
+    body = `${repHead('השוואה חודשית', `${esc(srcName)} · ${esc(b.label)} מול ${esc(a.label)} · הופק ${fdate(d.generated_at)}`)}
+      <table class="rep-table rep-cmp"><thead><tr><th></th><th class="num">${esc(a.label)}</th><th class="num">${esc(b.label)}</th><th class="num">שינוי</th></tr></thead><tbody>
+        <tr><td><strong>חזרו (הוראות)</strong></td><td class="num">${a.ret_n} · ${money(a.ret_amt)}</td><td class="num">${b.ret_n} · ${money(b.ret_amt)}</td><td class="num">${ch(a.ret_amt, b.ret_amt, 'down')}</td></tr>
+        <tr><td><strong>הוסדרו בחודש</strong></td><td class="num ok-txt">${a.done_n} · ${money(a.done_amt)}</td><td class="num ok-txt">${b.done_n} · ${money(b.done_amt)}</td><td class="num">${ch(a.done_amt, b.done_amt)}</td></tr>
+        <tr><td><strong>אחוז הסדרה של חזרות החודש</strong></td><td class="num">${a.pct}%</td><td class="num">${b.pct}%</td><td class="num">${ch(a.pct, b.pct, 'up', true)}</td></tr>
+        <tr><td><strong>תיקים חדשים</strong></td><td class="num">${a.opened}</td><td class="num">${b.opened}</td><td class="num">${ch(a.opened, b.opened, 'down')}</td></tr>
+        <tr><td><strong>תיקים שנסגרו</strong></td><td class="num">${a.closed}</td><td class="num">${b.closed}</td><td class="num">${ch(a.closed, b.closed)}</td></tr>
+      </tbody></table><p class="small muted">▲ ירוק = שיפור, ▼ אדום = הרעה (למשל: יותר חזרות זה אדום, יותר הסדרות זה ירוק).</p>`;
+  }
+  const opt = (arr, v) => arr.map(([k, l]) => `<option value="${k}" ${String(v) === String(k) ? 'selected' : ''}>${esc(l)}</option>`).join('');
+  $app.innerHTML = shell('cases', `
+    <div class="page-head no-print"><div><h1>📑 דוחות</h1><p class="sub">בוחרים סוג דוח ומסננים – ומדפיסים / שומרים כ-PDF, או מורידים Excel מלא</p></div></div>
+    <div class="card no-print rep-gen">
+      <div class="rep-types">${REP_TYPES.map(([k, l]) => `<button type="button" class="btn ${f.type === k ? 'primary' : ''}" data-rt="${k}">${l}</button>`).join('')}</div>
+      <div class="row rep-filters">
+        <select id="rfSrc" class="inline-select"><option value="">כל המוסדות</option>${opt(state.sources.filter((x) => x.kind !== 'payment_methods').map((x) => [x.id, x.name]), f.source)}</select>
+        <select id="rfW" class="inline-select"><option value="">כל העובדים</option>${opt(state.users.filter((u) => u.active).map((u) => [u.id, u.full_name]), f.worker)}</select>
+        ${f.type === 'progress' ? `<select id="rfSt" class="inline-select"><option value="">כל המצבים</option>${opt([['done', '✅ הושלם לגמרי'], ['partial', '🔵 הוסדר חלקית'], ['open', '🔴 לא הוסדר']], f.state)}</select>` : ''}
+        ${f.type === 'monthly' ? `<label class="small" style="margin:0">חודש</label><input type="month" id="rfM" value="${esc(f.month || todayIso().slice(0, 7))}" style="width:auto">`
+          : `<label class="small" style="margin:0">${f.type === 'progress' ? 'תיקים שנפתחו מ' : 'מתאריך'}</label><input type="date" id="rfFrom" value="${esc(f.from)}" style="width:auto"><label class="small" style="margin:0">עד</label><input type="date" id="rfTo" value="${esc(f.to)}" style="width:auto">
+          <span class="rep-quick">${[['month', 'החודש'], ['prev', 'חודש שעבר'], ['week', '7 ימים'], ['all', 'הכל']].map(([k, l]) => `<button type="button" class="btn sm" data-rq="${k}">${l}</button>`).join('')}</span>`}
+        <span class="spacer"></span>
+        <button type="button" class="btn primary" id="rPdf">🖨️ PDF / הדפסה</button>
+        <a class="btn" style="background:#217346;color:#fff;border-color:#217346" href="/api/reports/excel?${q}">📊 Excel מלא</a>
+      </div>
+      <p class="small muted" style="margin:6px 0 0">ב-PDF: בחלון ההדפסה בוחרים "שמירה כ-PDF". ה-Excel כולל לשוניות: סיכום · הושלם לגמרי · הוסדר חלקית · לא הוסדר · כל התיקים · כל ההוראות. דף חשבון לאדם – בכרטיס של כל איש קשר.</p>
+    </div>
+    <div class="report">${body}</div>`);
+  bindShell();
+  const go = () => renderReports();
+  document.querySelectorAll('[data-rt]').forEach((b) => (b.onclick = () => { f.type = b.dataset.rt; go(); }));
+  const bind = (id, k) => { const el = document.getElementById(id); if (el) el.onchange = () => { f[k] = el.value; go(); }; };
+  bind('rfSrc', 'source'); bind('rfW', 'worker'); bind('rfSt', 'state'); bind('rfFrom', 'from'); bind('rfTo', 'to'); bind('rfM', 'month');
+  document.querySelectorAll('[data-rq]').forEach((b) => (b.onclick = () => {
+    const t = new Date(), iso = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+    if (b.dataset.rq === 'month') { f.from = iso(new Date(t.getFullYear(), t.getMonth(), 1)); f.to = iso(t); }
+    else if (b.dataset.rq === 'prev') { f.from = iso(new Date(t.getFullYear(), t.getMonth() - 1, 1)); f.to = iso(new Date(t.getFullYear(), t.getMonth(), 0)); }
+    else if (b.dataset.rq === 'week') { f.from = iso(new Date(t.getTime() - 6 * 864e5)); f.to = iso(t); }
+    else { f.from = ''; f.to = ''; }
+    go();
+  }));
+  document.getElementById('rPdf').onclick = printWithFooter;
+}
+// ---------- דף חשבון לאדם (מכתב להדפסה / PDF) ----------
+async function renderStatement(id) {
+  const d = await api('GET', `/api/statement/${id}`);
+  const c = d.contact;
+  $app.innerHTML = shell('people', `
+    <div class="page-head no-print"><div><a href="#/person/${c.id}" class="small">→ חזרה לכרטיס</a><h1>📄 דף חשבון – ${esc(c.full_name || '')}</h1><p class="sub">מכתב מסודר עם מה שחזר, מה הוסדר ומה נשאר. להדפסה או לשמירה כ-PDF ושליחה.</p></div>
+      <button class="btn primary" id="stPrint">🖨️ PDF / הדפסה</button></div>
+    <div class="report statement">
+      ${repHead('דף חשבון', `הופק ${fdate(d.generated_at)}`)}
+      <p class="st-to">לכבוד<br><strong>${esc(c.full_name || '')}</strong>${c.address || c.city ? `<br>${esc([c.address, c.city].filter(Boolean).join(', '))}` : ''}</p>
+      <p>שלום וברכה,<br>להלן מצב הוראות הקבע שלך אצלנו:</p>
+      <table class="rep-table"><thead><tr><th>מוסד</th><th>סעיף</th><th>תאריך חיוב</th><th class="num">סכום</th><th>מצב</th></tr></thead><tbody>
+        ${d.events.map((e) => `<tr><td>${esc(e.source_name || '')}</td><td>${esc(e.item)}</td><td class="nowrap">${fdate(e.charge_date)}</td><td class="num">${money(e.amount)}</td>
+          <td>${e.done ? `<span class="ok-txt">✓ הוסדר${e.done_at ? ' ב-' + fdate(String(e.done_at).slice(0, 10)) : ''} – תודה!</span>` : '<strong class="overdue">נשאר לתשלום</strong>'}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">אין חיובים</td></tr>'}
+      </tbody></table>
+      <div class="st-sum"><div>הוסדר: <span class="ok-txt">${money(d.done)}</span></div><div class="st-open">סה״כ לתשלום: <strong>${money(d.open)}</strong></div></div>
+      ${d.open ? `<p>נשמח מאוד אם תסדיר את התשלום או תעדכן אמצעי תשלום בהקדם.${d.office ? ` לכל שאלה: <span class="ltr">${esc(d.office)}</span>.` : ''}</p>` : '<p>כל החיובים הוסדרו – תודה רבה!</p>'}
+      <p class="st-sign">בברכה ובתודה,<br><strong>${esc(d.org || state.orgName || '')}</strong></p>
+    </div>`);
+  bindShell();
+  document.getElementById('stPrint').onclick = printWithFooter;
 }
 
 // ---------- מסך בקרה ----------

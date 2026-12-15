@@ -28,6 +28,33 @@ function notify(userId, caseId, kind, message, dedupKey, emailBody) {
 const admins = () => db.prepare("SELECT id FROM users WHERE role = 'admin' AND active = 1").all().map((u) => u.id);
 const line = (c) => `• ${c.full_name || ''}${c.phone1 ? ' – ' + c.phone1 : ''} – ₪${Math.round(c.total)}${c.source_name ? ' – ' + c.source_name : ''}${c.next_followup_date ? ' – מעקב ' + heDate(c.next_followup_date) + (c.followup_time ? ' ' + c.followup_time : '') : ''}`;
 
+// גוף המייל השבועי (מהדוחות) + Excel מצורף
+async function weeklyMail(userIds, t) {
+  const R = require('./reports'), all = { sql: "c.contact_id NOT IN (SELECT id FROM contacts WHERE external_id = '__warmup__')", params: [] };
+  const m = (n) => `${Math.round(n || 0).toLocaleString('he-IL')} ₪`;
+  const from = db.prepare("SELECT date(?, '-6 day') d").get(t).d;
+  const pr = R.progress(all, {}).kpi, pe = R.period(all, { from, to: t }), wk = R.workers(all, { from, to: t }).rows;
+  const body = `סיכום שבועי (${heDate(from)} – ${heDate(t)}):\n\n` +
+    `השבוע הוסדרו ${pe.kpi.n} הוראות בסך ${m(pe.kpi.amt)}, ו-${pe.kpi.closed} תיקים נסגרו לגמרי.\n` +
+    (pe.bySource.length ? pe.bySource.map((x) => `• ${x.k}: ${m(x.amt)} (${x.n})`).join('\n') + '\n' : '') +
+    `\nהמצב הכללי עכשיו: ${pr.cases} תיקים – ${pr.done} הושלמו לגמרי, ${pr.partial} הוסדרו חלקית, ${pr.open} לא הוסדרו.\n` +
+    `הוסדר ${m(pr.done_amt)} מתוך ${m(pr.total)} (${pr.pct}%) · עוד פתוח: ${m(pr.open_amt)}\n` +
+    (wk.length ? `\nלפי עובד (השבוע):\n` + wk.map((w) => `• ${w.name}: ${w.open} פתוחים · הוסדר ${m(w.done_amt)} · ${w.calls} שיחות${w.late ? ` · ${w.late} באיחור` : ''}`).join('\n') : '') +
+    (getSetting('mail_weekly_excel') !== '0' ? '\n\nמצורף קובץ Excel מלא: סיכום · הושלם לגמרי · הוסדר חלקית · לא הוסדר · כל התיקים · כל ההוראות.' : '');
+  let attach = null;
+  if (getSetting('mail_weekly_excel') !== '0') {
+    const fs = require('fs'), path = require('path'), dir = require('./yemot').REC_DIR, name = `weekly-report-${t}.xlsx`;
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, name), Buffer.from(await R.excel(all, {})));
+    for (const f of fs.readdirSync(dir)) if (/^weekly-report-.*\.xlsx$/.test(f) && f < `weekly-report-${from}`) try { fs.unlinkSync(path.join(dir, f)); } catch {}
+    attach = 'local:' + name;
+  }
+  for (const id of userIds) {
+    const u = db.prepare('SELECT full_name, email FROM users WHERE id = ? AND active = 1').get(id);
+    if (u && u.email) queueEmail({ userId: id, toEmail: u.email, subject: `סיכום שבועי – הוסדרו ${m(pe.kpi.amt)} השבוע`, body: `שלום ${u.full_name},\n\n${body}\n\nבברכה,\n${getSetting('email_from_name') || getSetting('org_name')}`, kind: 'weekly', attachPath: attach });
+  }
+}
+
 function runReminders(force = false) {
   const t = today(), ts = now(), d = new Date(), hour = d.getHours();
   let created = 0;
@@ -135,16 +162,11 @@ function runReminders(force = false) {
     }
   }
 
-  // 8. סיכום שבועי למנהל – יום שישי
+  // 8. סיכום שבועי למנהל – ביום שנבחר: מספרים מהדוחות + קובץ Excel מלא מצורף (אפשר לכבות בניהול המיילים)
   if (d.getDay() === (+(getSetting('mail_weekly_day') ?? 5) || 0) || force) {
-    const rows = db.prepare(`SELECT COALESCE(s.name,'ללא סוג') name, u.full_name worker,
-        SUM(CASE WHEN c.status IN ${OPEN} THEN 1 ELSE 0 END) open_n,
-        SUM(CASE WHEN c.status = 'resolved' AND c.resolved_at >= date(?, '-7 day') THEN 1 ELSE 0 END) done_week
-      FROM cases c LEFT JOIN sources s ON s.id = c.source_id LEFT JOIN users u ON u.id = s.default_assignee_id GROUP BY c.source_id`).all(t);
-    if (rows.length) {
-      const body = 'סיכום שבועי לפי סוג קובץ:\n\n' + rows.map((r) => `• ${r.name} (${r.worker || '—'}): ${r.open_n} פתוחים, ${r.done_week} הוסדרו השבוע`).join('\n');
-      for (const a of admins()) created += notify(a, null, 'weekly', 'סיכום שבועי – החזרות הוראות קבע', `weekly-${a}-${t}`, body);
-    }
+    const due = admins().filter((a) => notify(a, null, 'weekly', 'סיכום שבועי – החזרות הוראות קבע', `weekly-${a}-${t}`, false));
+    created += due.length;
+    if (due.length && require('./mailRules').mailOn('weekly')) weeklyMail(due, t).catch((e) => console.error('[weekly]', e.message));
   }
   return { returnedToActive: due.length, notificationsCreated: created };
 }

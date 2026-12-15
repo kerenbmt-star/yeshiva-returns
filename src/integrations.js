@@ -31,10 +31,11 @@ async function sendMail(to, subject, text, { kind = null, attachPath = null } = 
   let attachments = [];
   if (attachPath) {
     try {
+      const xl = /\.xlsx$/i.test(attachPath);
       const f = attachPath.startsWith('local:')
-        ? { buf: require('fs').readFileSync(require('path').join(require('./yemot').REC_DIR, attachPath.slice(6).replace(/[\\/]/g, ''))), type: 'audio/wav' }
+        ? { buf: require('fs').readFileSync(require('path').join(require('./yemot').REC_DIR, attachPath.slice(6).replace(/[\\/]/g, ''))), type: xl ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'audio/wav' }
         : await require('./yemot').downloadFile(attachPath);
-      if (f.buf.length < 15e6) attachments = [{ name: 'הקלטה.wav', type: f.type || 'audio/wav', data: f.buf.toString('base64') }];
+      if (f.buf.length < 15e6) attachments = [{ name: xl ? `דוח-שבועי-${attachPath.match(/\d{4}-\d\d-\d\d/)?.[0] || ''}.xlsx` : 'הקלטה.wav', type: f.type || 'audio/wav', data: f.buf.toString('base64') }];
     }
     catch (e) { console.error('[email] attach', e.message); }
   }
