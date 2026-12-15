@@ -247,7 +247,7 @@ app.get('/api/stats', (req, res) => {
       SUM(CASE WHEN status='waiting' THEN 1 ELSE 0 END) waiting_cases,
       SUM(CASE WHEN status IN ('new','in_progress') AND next_followup_date IS NOT NULL AND next_followup_date <= ? THEN 1 ELSE 0 END) due_cases
     FROM cases c WHERE ${sc.sql}`).get(t, ...sc.params);
-  const amt = db.prepare(`SELECT COALESCE(SUM(e.amount),0) s, COUNT(*) n FROM return_events e JOIN cases c ON c.id = e.case_id WHERE c.status IN ${OPEN_SQL} AND ${sc.sql}`).get(...sc.params);
+  const amt = db.prepare(`SELECT COALESCE(SUM(e.amount),0) s, COUNT(*) n FROM return_events e JOIN cases c ON c.id = e.case_id WHERE c.status IN ${OPEN_SQL} AND COALESCE(e.status,'open') = 'open' AND ${sc.sql}`).get(...sc.params);
   const unread = db.prepare('SELECT COUNT(*) n FROM notifications WHERE read_at IS NULL AND (user_id = ? OR (user_id IS NULL AND ? = 1))').get(req.user.id, req.user.role === 'admin' ? 1 : 0).n;
   const lastImport = db.prepare('SELECT id, filename, period_label, created_at FROM imports ORDER BY id DESC LIMIT 1').get();
   res.json({ ...r, open_amount: Math.round(amt.s * 100) / 100, open_events: amt.n, unread, lastImport });
@@ -278,6 +278,10 @@ const CASE_LIST_SQL = `
     (SELECT GROUP_CONCAT(pm, ' | ') FROM (SELECT DISTINCT COALESCE(method_status, payment_method) pm FROM return_events e WHERE e.case_id = c.id AND COALESCE(method_status, payment_method) IS NOT NULL)) methods,
     ct.id contact_id, ct.external_id, ct.full_name, ct.phone1, ct.phone2, ct.phone3, ct.city, ct.bad_phones,
     (SELECT COALESCE(SUM(amount),0) FROM return_events e WHERE e.case_id = c.id) total_amount,
+    (SELECT COALESCE(SUM(amount),0) FROM return_events e WHERE e.case_id = c.id AND COALESCE(e.status,'open') = 'open') open_amount,
+    (SELECT COUNT(*) FROM return_events e WHERE e.case_id = c.id AND COALESCE(e.status,'open') <> 'open') resolved_events,
+    (SELECT COALESCE(SUM(amount),0) FROM return_events e WHERE e.case_id = c.id AND COALESCE(e.status,'open') <> 'open') resolved_amount,
+    (SELECT GROUP_CONCAT(COALESCE(e.charge_item,'הוראת קבע') || '~' || e.amount || '~' || COALESCE(e.status,'open'), '|') FROM return_events e WHERE e.case_id = c.id) ev_breakdown,
     (SELECT COUNT(*) FROM return_events e WHERE e.case_id = c.id) events_count,
     (SELECT GROUP_CONCAT(r, ' | ') FROM (SELECT DISTINCT COALESCE(reason, reason_code) r FROM return_events e WHERE e.case_id = c.id AND COALESCE(reason, reason_code) IS NOT NULL)) reasons,
     (SELECT v.status || '|' || v.created_at || '|' || COALESCE(v.listen_status, '') FROM voice_calls v WHERE ${VC_OF_CASE} ORDER BY v.id DESC LIMIT 1) last_voice,
@@ -764,7 +768,7 @@ app.get('/api/people', P('people'), (req, res) => {
   const rows = db.prepare(`SELECT ct.id, ct.external_id, ct.full_name, ct.phone1, ct.city,
       COUNT(DISTINCT c.id) cases_n,
       SUM(CASE WHEN c.status IN ${OPEN_SQL} THEN 1 ELSE 0 END) open_n,
-      (SELECT COALESCE(SUM(e.amount),0) FROM return_events e JOIN cases c2 ON c2.id = e.case_id WHERE c2.contact_id = ct.id AND c2.status IN ${OPEN_SQL}) open_amount,
+      (SELECT COALESCE(SUM(e.amount),0) FROM return_events e JOIN cases c2 ON c2.id = e.case_id WHERE c2.contact_id = ct.id AND c2.status IN ${OPEN_SQL} AND COALESCE(e.status,'open') = 'open') open_amount,
       GROUP_CONCAT(DISTINCT s.name) sources,
       GROUP_CONCAT(DISTINCT u.full_name) workers,
       MAX(c.last_action_at) last_action,
@@ -894,7 +898,7 @@ app.get('/api/sources', (req, res) => {
   const sc = scope(req.user);
   const rows = db.prepare(`SELECT s.*, u.full_name assignee_name,
       (SELECT COUNT(*) FROM cases c WHERE c.source_id = s.id AND c.status IN ${OPEN_SQL} AND ${sc.sql}) open_cases,
-      (SELECT COALESCE(SUM(e.amount),0) FROM cases c JOIN return_events e ON e.case_id = c.id WHERE c.source_id = s.id AND c.status IN ${OPEN_SQL} AND ${sc.sql}) open_amount,
+      (SELECT COALESCE(SUM(e.amount),0) FROM cases c JOIN return_events e ON e.case_id = c.id WHERE c.source_id = s.id AND c.status IN ${OPEN_SQL} AND COALESCE(e.status,'open') = 'open' AND ${sc.sql}) open_amount,
       (SELECT GROUP_CONCAT(user_id) FROM user_sources us WHERE us.source_id = s.id) extra_users
     FROM sources s LEFT JOIN users u ON u.id = s.default_assignee_id ORDER BY s.active DESC, s.name`).all(...sc.params, ...sc.params);
   res.json(req.user.role === 'admin' ? rows : rows.filter((r) => r.open_cases > 0 || r.default_assignee_id === req.user.id || (r.extra_users || '').split(',').includes(String(req.user.id))));
@@ -1042,7 +1046,7 @@ app.get('/api/dashboard/admin', P('admin_dashboard'), (req, res) => {
   const t = today(), month = t.slice(0, 7);
   const rows = db.prepare(`SELECT s.id, s.name, s.kind, u.full_name assignee,
       SUM(CASE WHEN c.status IN ${OPEN_SQL} THEN 1 ELSE 0 END) open_n,
-      COALESCE(SUM(CASE WHEN c.status IN ${OPEN_SQL} THEN (SELECT SUM(amount) FROM return_events e WHERE e.case_id = c.id) END),0) open_amount,
+      COALESCE(SUM(CASE WHEN c.status IN ${OPEN_SQL} THEN (SELECT SUM(amount) FROM return_events e WHERE e.case_id = c.id AND COALESCE(e.status,'open') = 'open') END),0) open_amount,
       SUM(CASE WHEN c.status IN ('new','in_progress') AND c.next_followup_date < ? THEN 1 ELSE 0 END) late_n,
       SUM(CASE WHEN c.status IN ('new','in_progress') AND julianday('now','localtime') - julianday(COALESCE(c.last_action_at, c.created_at)) > 3 THEN 1 ELSE 0 END) idle_n,
       COUNT(c.id) total_n,
@@ -1376,7 +1380,7 @@ app.get('/api/users', (req, res) => {
   const rows = db.prepare(`SELECT u.id, u.full_name, u.username, u.email, u.phone, u.role, u.active, u.created_at, (u.password_hash IS NOT NULL) can_login, u.permissions_json,
     (SELECT GROUP_CONCAT(source_id) FROM user_sources us WHERE us.user_id = u.id) source_ids,
     (SELECT COUNT(*) FROM cases c WHERE c.assigned_user_id = u.id AND c.status IN ${OPEN_SQL}) open_cases,
-    (SELECT COALESCE(SUM(e.amount),0) FROM cases c JOIN return_events e ON e.case_id = c.id WHERE c.assigned_user_id = u.id AND c.status IN ${OPEN_SQL}) open_amount,
+    (SELECT COALESCE(SUM(e.amount),0) FROM cases c JOIN return_events e ON e.case_id = c.id WHERE c.assigned_user_id = u.id AND c.status IN ${OPEN_SQL} AND COALESCE(e.status,'open') = 'open') open_amount,
     (SELECT COUNT(*) FROM cases c WHERE c.assigned_user_id = u.id AND c.status = 'resolved') resolved_cases
     FROM users u ORDER BY u.active DESC, u.full_name`).all();
   const unassigned = db.prepare(`SELECT COUNT(*) n FROM cases WHERE assigned_user_id IS NULL AND status IN ${OPEN_SQL}`).get().n;

@@ -10,6 +10,15 @@ const OUTCOMES = { no_answer: 'לא ענה', callback: 'ביקש לחזור אל
 const KIND = { returns: 'החזרות חיובים', payment_methods: 'מעקב אמצעי תשלום' };
 async function loadSources() { state.sources = await api('GET', '/api/sources'); }
 const srcLabel = (r) => [r.source_name, r.charge_items].filter(Boolean).join(' · ');
+// סכום שעדיין פתוח בתיק (בתיק סגור – הסכום המלא), ופירוט קצר לפי הוראה: ✓ הוסדר / • פתוח
+const caseClosed = (r) => ['resolved', 'unresolvable'].includes(r.status);
+const caseOpenAmt = (r) => (caseClosed(r) || r.open_amount == null ? r.total_amount : r.open_amount);
+function caseBreakdown(r, max = 3) {
+  const ev = String(r.ev_breakdown || '').split('|').filter(Boolean).map((x) => { const [it, a, st] = x.split('~'); return { it, a: +a, done: st && st !== 'open' }; });
+  if (ev.length < 2) return '';
+  const rows = ev.slice(0, max).map((e) => `<div class="bd ${e.done ? 'bd-done' : ''}">${e.done ? '✓' : '•'} ${esc(e.it)} ${money(e.a)}</div>`).join('');
+  return `<div class="bdl" title="${esc(ev.map((e) => `${e.done ? '✓ הוסדר' : '• פתוח'}: ${e.it} – ${e.a}`).join('\n'))}">${rows}${ev.length > max ? `<div class="bd muted">ועוד ${ev.length - max}…</div>` : ''}</div>`;
+}
 const $app = document.getElementById('app');
 
 // ---------- כלים ----------
@@ -478,18 +487,18 @@ async function loadTable() {
   const el = document.getElementById('tbl');
   if (!el) return;
   if (!rows.length) { el.innerHTML = '<div class="empty">אין תיקים להצגה</div>'; renderBulk(); return; }
-  const total = rows.reduce((s, r) => s + r.total_amount, 0);
+  const total = rows.reduce((s, r) => s + (caseOpenAmt(r) || 0), 0);
   el.innerHTML = `<table><thead><tr>
     <th style="width:32px"><input type="checkbox" id="selAll"></th>
     <th>שם מלא</th><th>מזהה איש קשר</th><th>טלפון</th><th class="num">סכום כולל</th><th>סוג / סעיף חיוב</th><th>סיבת החזרה</th><th>סטטוס טיפול</th><th>מטפל אחראי</th><th>טיפול אחרון</th><th>מעקב הבא</th><th>פעולות</th>
   </tr></thead><tbody>
   ${rows.map((r) => `<tr class="clickable" data-id="${r.id}">
     <td onclick="event.stopPropagation()"><input type="checkbox" class="sel" value="${r.id}" ${state.selected.has(r.id) ? 'checked' : ''}></td>
-    <td>${can('people') ? `<a href="#/person/${r.contact_id}" onclick="event.stopPropagation()" title="לכרטיס איש הקשר"><strong>${esc(r.full_name || '(ללא שם)')}</strong></a>` : `<strong>${esc(r.full_name || '(ללא שם)')}</strong>`}${r.events_count > 1 ? `<div class="muted small">${r.events_count} חיובים</div>` : ''}</td>
+    <td>${can('people') ? `<a href="#/person/${r.contact_id}" onclick="event.stopPropagation()" title="לכרטיס איש הקשר"><strong>${esc(r.full_name || '(ללא שם)')}</strong></a>` : `<strong>${esc(r.full_name || '(ללא שם)')}</strong>`}${r.events_count > 1 ? `<div class="muted small">${r.events_count} חיובים${r.resolved_events && !caseClosed(r) ? ` · ${r.resolved_events} הוסדרו` : ''}</div>` : ''}</td>
     <td class="nowrap">${esc(r.external_id)}</td>
     <td class="nowrap">${phone(r.phone1 || r.phone2 || r.phone3)}</td>
-    <td class="num"><strong>${r.source_kind === 'payment_methods' && !r.total_amount ? '—' : money(r.total_amount)}</strong></td>
-    <td><div class="reasons" title="${esc(srcLabel(r))}">${esc(srcLabel(r))}</div></td>
+    <td class="num"><strong>${r.source_kind === 'payment_methods' && !r.total_amount ? '—' : money(caseOpenAmt(r))}</strong>${!caseClosed(r) && r.resolved_events ? `<div class="small ok-txt" title="מתוך ${money(r.total_amount)}">✓ הוסדר ${money(r.resolved_amount)}</div>` : ''}</td>
+    <td>${caseBreakdown(r) ? `<div class="small muted">${esc(r.source_name || '')}</div>${caseBreakdown(r)}` : `<div class="reasons" title="${esc(srcLabel(r))}">${esc(srcLabel(r))}</div>`}</td>
     <td><div class="reasons" title="${esc(r.reasons || r.methods)}">${esc(r.reasons || r.methods || '')}</div></td>
     <td>${r.status === 'new' ? '' : badge(r.status)}${voiceTag(r)}</td>
     <td class="nowrap">${r.assignee ? esc(r.assignee) : '<span class="muted">—</span>'}</td>
@@ -584,7 +593,7 @@ async function renderCase(id) {
             ${ct.email ? `<dt>דוא"ל</dt><dd><a class="ltr" href="mailto:${esc(ct.email)}">${esc(ct.email)}</a></dd>` : ''}
             ${Object.entries(extra).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}
           </dl>
-          ${c.source_kind === 'payment_methods' ? '' : `<div class="total-box"><div class="small muted">סכום כולל לתשלום</div><div class="v">${money(c.total_amount)}</div><div class="small">${events.length} חיובים שחזרו</div></div>`}
+          ${c.source_kind === 'payment_methods' ? '' : `<div class="total-box"><div class="small muted">${caseClosed(c) ? 'סכום התיק' : 'סכום פתוח לתשלום'}</div><div class="v">${money(caseOpenAmt(c))}</div><div class="small">${events.length} חיובים שחזרו${!caseClosed(c) && c.resolved_events ? ` · <span class="ok-txt">✓ ${c.resolved_events} הוסדרו (${money(c.resolved_amount)})</span> · מתוך ${money(c.total_amount)}` : ''}</div></div>`}
         </div>
         <div class="card">
           <h2>טיפול</h2>
@@ -743,7 +752,7 @@ function statusDialog(c, done) {
     if (s === 'waiting') ex.innerHTML = `<div class="field"><label>תאריך מעקב (חובה)</label><input type="date" name="followup_date" min="${todayIso()}" value="${esc(c.next_followup_date && c.next_followup_date > todayIso() ? c.next_followup_date : nextMonthIso())}"></div>
       <p class="small muted">התיק יוצג ברשימת הממתינים ויחזור אוטומטית לרשימה הפעילה בתאריך זה.</p>`;
     else if (s === 'resolved') ex.innerHTML = `<div class="notice warn">יש לסמן "טופל" רק לאחר שיש אישור שהחוב הוסדר בפועל.</div>
-      <label class="check"><input type="checkbox" name="confirm_settled"> אני מאשר/ת שהחוב בסך ${money(c.total_amount)} הוסדר</label><br>`;
+      <label class="check"><input type="checkbox" name="confirm_settled"> אני מאשר/ת שהחוב בסך ${money(caseOpenAmt(c))} הוסדר</label><br>`;
     else ex.innerHTML = '';
   };
   sel.onchange = upd; upd();
@@ -1882,7 +1891,7 @@ const nextDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); retu
 function outcomeDialog(c, done) {
   const phones = [c.phone1, c.phone2, c.phone3].filter(Boolean);
   const m = modal(`<h2>תיעוד שיחה – ${esc(c.full_name || '')}</h2>
-    <p class="small muted">${phones.map((p) => `<a class="ltr" href="tel:${esc(p)}">${esc(p)}</a>`).join(' · ') || 'אין טלפון'} · ${money(c.total_amount)}${c.source_name ? ' · ' + esc(c.source_name) : ''}</p>
+    <p class="small muted">${phones.map((p) => `<a class="ltr" href="tel:${esc(p)}">${esc(p)}</a>`).join(' · ') || 'אין טלפון'} · ${money(caseOpenAmt(c))}${c.source_name ? ' · ' + esc(c.source_name) : ''}</p>
     <div class="field"><label>מה הייתה תוצאת השיחה?</label><div class="row" id="oc">${Object.entries(OUTCOMES).map(([k, v]) => `<button type="button" class="btn sm" data-o="${k}">${v}</button>`).join('')}</div></div>
     <div id="ocX"></div>
     <div class="field"><label>הערה (לא חובה)</label><textarea name="text" placeholder="לדוגמה: דיברתי איתו, התחייב לשלם את כל החוב בחודש הבא."></textarea></div>
@@ -1914,7 +1923,7 @@ function todayRows(list, empty, late) {
   if (!list.length) return `<div class="empty">${empty}</div>`;
   return `<div class="table-wrap"><table><thead><tr><th>שם</th><th>טלפון</th><th class="num">סכום</th><th>סוג / סעיף</th><th>${late ? 'היה אמור' : 'שעה'}</th><th>מה סוכם בפעם הקודמת</th><th></th></tr></thead><tbody>
     ${list.map((r) => `<tr class="clickable" data-id="${r.id}"><td><strong>${esc(r.full_name || '')}</strong>${r.attempts ? `<div class="small muted">${r.attempts} ניסיונות</div>` : ''}</td>
-      <td class="nowrap">${phone(r.phone1 || r.phone2 || r.phone3)}</td><td class="num">${money(r.total_amount)}</td><td class="small">${esc(srcLabel(r))}</td>
+      <td class="nowrap">${phone(r.phone1 || r.phone2 || r.phone3)}</td><td class="num">${money(caseOpenAmt(r))}</td><td class="small">${esc(srcLabel(r))}</td>
       <td class="nowrap small ${late ? 'overdue' : ''}">${late ? fdate(r.next_followup_date) : esc(r.followup_time || '')}</td>
       <td class="small"><div class="reasons">${esc(r.last_note || (r.status === 'new' ? 'תיק חדש – עדיין לא נוצר קשר' : ''))}</div></td>
       <td onclick="event.stopPropagation()"><button class="btn sm primary" data-call="${r.id}">תיעוד שיחה</button></td></tr>`).join('')}</tbody></table></div>`;
