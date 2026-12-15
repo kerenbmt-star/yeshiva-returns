@@ -497,7 +497,7 @@ async function loadTable() {
     <td>${can('people') ? `<a href="#/person/${r.contact_id}" onclick="event.stopPropagation()" title="לכרטיס איש הקשר"><strong>${esc(r.full_name || '(ללא שם)')}</strong></a>` : `<strong>${esc(r.full_name || '(ללא שם)')}</strong>`}${r.events_count > 1 ? `<div class="muted small">${r.events_count} חיובים${r.resolved_events && !caseClosed(r) ? ` · ${r.resolved_events} הוסדרו` : ''}</div>` : ''}</td>
     <td class="nowrap">${esc(r.external_id)}</td>
     <td class="nowrap">${phone(r.phone1 || r.phone2 || r.phone3)}</td>
-    <td class="num"><strong>${r.source_kind === 'payment_methods' && !r.total_amount ? '—' : money(caseOpenAmt(r))}</strong>${!caseClosed(r) && r.resolved_events ? `<div class="small ok-txt" title="מתוך ${money(r.total_amount)}">✓ הוסדר ${money(r.resolved_amount)}</div>` : ''}</td>
+    <td class="num"><strong>${r.source_kind === 'payment_methods' && !r.total_amount ? '—' : money(caseOpenAmt(r))}</strong>${!caseClosed(r) && r.resolved_events ? `<div class="pbar" title="הוסדר ${money(r.resolved_amount)} מתוך ${money(r.total_amount)}"><i style="width:${Math.round((100 * r.resolved_amount) / (r.total_amount || 1))}%"></i></div><div class="small ok-txt">✓ הוסדר ${Math.round((100 * r.resolved_amount) / (r.total_amount || 1))}% · ${money(r.resolved_amount)}</div>` : ''}</td>
     <td>${caseBreakdown(r) ? `<div class="small muted">${esc(r.source_name || '')}</div>${caseBreakdown(r)}` : `<div class="reasons" title="${esc(srcLabel(r))}">${esc(srcLabel(r))}</div>`}</td>
     <td><div class="reasons" title="${esc(r.reasons || r.methods)}">${esc(r.reasons || r.methods || '')}</div></td>
     <td>${r.status === 'new' ? '' : badge(r.status)}${voiceTag(r)}</td>
@@ -593,7 +593,7 @@ async function renderCase(id) {
             ${ct.email ? `<dt>דוא"ל</dt><dd><a class="ltr" href="mailto:${esc(ct.email)}">${esc(ct.email)}</a></dd>` : ''}
             ${Object.entries(extra).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}
           </dl>
-          ${c.source_kind === 'payment_methods' ? '' : `<div class="total-box"><div class="small muted">${caseClosed(c) ? 'סכום התיק' : 'סכום פתוח לתשלום'}</div><div class="v">${money(caseOpenAmt(c))}</div><div class="small">${events.length} חיובים שחזרו${!caseClosed(c) && c.resolved_events ? ` · <span class="ok-txt">✓ ${c.resolved_events} הוסדרו (${money(c.resolved_amount)})</span> · מתוך ${money(c.total_amount)}` : ''}</div></div>`}
+          ${c.source_kind === 'payment_methods' ? '' : `<div class="total-box"><div class="small muted">${caseClosed(c) ? 'סכום התיק' : 'סכום פתוח לתשלום'}</div><div class="v">${money(caseOpenAmt(c))}</div><div class="small">${events.length} חיובים שחזרו${!caseClosed(c) && c.resolved_events ? ` · <span class="ok-txt">✓ ${c.resolved_events} הוסדרו (${money(c.resolved_amount)})</span> · מתוך ${money(c.total_amount)}<div class="pbar pbar-lg"><i style="width:${Math.round((100 * c.resolved_amount) / (c.total_amount || 1))}%"></i></div>` : ''}</div></div>`}
         </div>
         <div class="card">
           <h2>טיפול</h2>
@@ -2373,7 +2373,7 @@ async function renderReport() {
   const d = await api('GET', '/api/report?' + new URLSearchParams(f));
   const groups = new Map();
   for (const c of d.cases) { const k = c.source_name || 'ללא סוג'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(c); }
-  const sum = (list) => list.reduce((a, c) => a + (c.total_amount || 0), 0);
+  const sum = (list) => list.reduce((a, c) => a + (caseOpenAmt(c) || 0), 0);
   const byStatus = Object.keys(STATUSES).map((k) => [k, d.cases.filter((c) => c.status === k).length]).filter(([, n]) => n);
   $app.innerHTML = shell('cases', `
     <div class="page-head no-print"><div><h1>דוח מסודר – הדפסה / PDF</h1><p class="sub">בוחרים מה להציג ולוחצים "שמירה כ-PDF". בחלון שנפתח בוחרים ביעד: "שמירה כ-PDF".</p></div>
@@ -2382,13 +2382,20 @@ async function renderReport() {
       <button class="btn primary" id="rPrint">🖨️ שמירה כ-PDF / הדפסה</button></div></div>
     <div class="report">
       <div class="rep-head rep-head2"><img class="rep-logo" src="/favicon.ico" alt=""><div><h1>${esc(d.org || state.orgName)} – דוח החזרות הוראות קבע</h1><p>${d.onlyOpen ? 'תיקים פתוחים' : 'כל התיקים'} · הופק ב-${fdate(d.generated_at)}${state.heb ? ' · ' + esc(state.heb.date) : ''}</p></div></div>
-      <div class="stat-row"><div class="stat"><div class="v">${d.cases.length}</div><div class="l">תיקים</div></div><div class="stat"><div class="v">${money(sum(d.cases))}</div><div class="l">סכום כולל</div></div>
+      <div class="stat-row"><div class="stat"><div class="v">${d.cases.length}</div><div class="l">תיקים</div></div><div class="stat"><div class="v">${money(d.onlyOpen ? sum(d.cases) : d.cases.reduce((a, c) => a + (c.total_amount || 0), 0))}</div><div class="l">${d.onlyOpen ? 'סכום פתוח לתשלום' : 'סכום כולל (כל התיקים)'}</div></div>
         ${byStatus.map(([k, n]) => `<div class="stat"><div class="v">${n}</div><div class="l">${STATUSES[k]}</div></div>`).join('')}</div>
+      ${(d.summary || []).length ? `<h2 class="rep-group">סיכום לפי מוסד – פתוח מול הוסדר</h2>
+        <table class="rep-table rep-sum"><thead><tr><th>מוסד</th><th class="num">חזר</th><th class="num">הוסדר</th><th class="num">הוסדר החודש</th><th class="num">עוד פתוח</th></tr></thead><tbody>
+        ${d.summary.map((r) => `<tr><td><strong>${esc(r.name)}</strong></td><td class="num">${money(r.total_amt)}<div class="small muted">${r.total_n} הוראות</div></td>
+          <td class="num ok-txt">${money(r.done_amt)}<div class="small">${r.done_n} הוראות</div></td><td class="num ok-txt">${money(r.month_amt)}<div class="small">${r.month_n} הוראות</div></td>
+          <td class="num"><strong>${money(r.open_amt)}</strong><div class="small muted">${r.open_n} הוראות</div></td></tr>`).join('')}
+        ${d.summary.length > 1 ? (() => { const t = (k) => d.summary.reduce((a, r) => a + (r[k] || 0), 0); return `<tr class="rep-sum-total"><td><strong>סה״כ</strong></td><td class="num">${money(t('total_amt'))}</td><td class="num ok-txt">${money(t('done_amt'))}</td><td class="num ok-txt">${money(t('month_amt'))}</td><td class="num"><strong>${money(t('open_amt'))}</strong></td></tr>`; })() : ''}
+        </tbody></table>` : ''}
       ${[...groups.entries()].map(([name, list]) => `<h2 class="rep-group">${esc(name)} · ${list.length} תיקים · ${money(sum(list))}</h2>
         <table class="rep-table"><thead><tr><th>שם</th><th>מזהה</th><th>טלפון</th><th>מה חזר (סעיף · סכום · סיבה)</th><th class="num">סה"כ</th><th>סטטוס</th><th>מטפל</th></tr></thead><tbody>
         ${list.map((c) => `<tr><td><strong>${esc(c.full_name || '')}</strong></td><td>${esc(c.external_id || '')}</td><td><span class="ltr">${esc(c.phone1 || '')}</span></td>
           <td class="small">${c.events.map((e) => `${esc(e.charge_item || 'הוראת קבע')} · ${money(e.amount)}${e.reason ? ' · ' + esc(e.reason) : ''}${e.status === 'resolved' ? ' (הוסדר)' : ''}`).join('<br>')}</td>
-          <td class="num">${money(c.total_amount)}</td><td>${esc(STATUSES[c.status] || c.status)}</td><td>${esc(c.assignee || '—')}</td></tr>`).join('')}
+          <td class="num">${money(caseOpenAmt(c))}${!caseClosed(c) && c.resolved_events ? `<div class="small ok-txt">✓ הוסדר ${money(c.resolved_amount)}</div>` : ''}</td><td>${esc(STATUSES[c.status] || c.status)}</td><td>${esc(c.assignee || '—')}</td></tr>`).join('')}
         </tbody></table>`).join('') || '<div class="empty">אין תיקים</div>'}
     </div>`);
   bindShell();

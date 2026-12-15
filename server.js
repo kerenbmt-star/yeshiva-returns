@@ -890,7 +890,19 @@ app.get('/api/report', P('export'), (req, res) => {
   const cases = db.prepare(`${CASE_LIST_SQL} WHERE ${where} ORDER BY s.name, ct.full_name`).all(...params);
   const evStmt = db.prepare('SELECT charge_date, charge_item, amount, reason, status, expiry FROM return_events WHERE case_id = ? ORDER BY charge_date, id');
   for (const c of cases) c.events = evStmt.all(c.id);
-  res.json({ generated_at: now(), org: getSetting('org_name') || '', onlyOpen, cases });
+  // סיכום לכל מוסד: כמה חזר, כמה הוסדר, כמה הוסדר החודש, כמה עוד פתוח (על כל התיקים, גם הסגורים)
+  let sw = `${sc.sql}`; const sp = [...sc.params]; if (src) { sw += ' AND c.source_id = ?'; sp.push(src); }
+  const ym = today().slice(0, 7);
+  const DONE = "(COALESCE(e.status,'open') <> 'open' OR c.status = 'resolved')";
+  const OPENE = `(c.status IN ${OPEN_SQL} AND COALESCE(e.status,'open') = 'open')`;
+  const summary = db.prepare(`SELECT COALESCE(s.name,'ללא סוג') name, COUNT(*) total_n, COALESCE(SUM(e.amount),0) total_amt,
+      SUM(CASE WHEN ${DONE} THEN 1 ELSE 0 END) done_n, COALESCE(SUM(CASE WHEN ${DONE} THEN e.amount END),0) done_amt,
+      SUM(CASE WHEN ${DONE} AND substr(COALESCE(e.resolved_at, c.resolved_at),1,7) = ? THEN 1 ELSE 0 END) month_n,
+      COALESCE(SUM(CASE WHEN ${DONE} AND substr(COALESCE(e.resolved_at, c.resolved_at),1,7) = ? THEN e.amount END),0) month_amt,
+      SUM(CASE WHEN ${OPENE} THEN 1 ELSE 0 END) open_n, COALESCE(SUM(CASE WHEN ${OPENE} THEN e.amount END),0) open_amt
+    FROM return_events e JOIN cases c ON c.id = e.case_id JOIN contacts ct ON ct.id = c.contact_id LEFT JOIN sources s ON s.id = c.source_id
+    WHERE ${sw} AND COALESCE(s.kind,'returns') = 'returns' GROUP BY c.source_id ORDER BY open_amt DESC`).all(ym, ym, ...sp);
+  res.json({ generated_at: now(), org: getSetting('org_name') || '', onlyOpen, cases, summary });
 });
 
 // ---------- סוגי קבצים ----------

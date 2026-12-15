@@ -447,3 +447,10 @@ html:not(.no-anim) .np { animation: npIn .18s ease-out; }
 .bdl { font-size: 12.5px; line-height: 1.45; }
 .bd { white-space: nowrap; }
 .bd-done { color: var(--ok); text-decoration: line-through; text-decoration-color: rgba(21,127,60,.45); }
+/* פס התקדמות – כמה מהתיק הוסדר */
+.pbar { height: 6px; background: var(--border); border-radius: 999px; overflow: hidden; width: 100%; max-width: 120px; margin: 4px 0 1px auto; }
+.pbar i { display: block; height: 100%; background: var(--ok); border-radius: 999px; }
+.pbar-lg { max-width: none; height: 8px; margin-top: 6px; }
+.rep-sum td, .rep-sum th { text-align: right; }
+.rep-sum-total td { border-top: 2px solid var(--primary); background: var(--surface-2); }
+@media print { .pbar, .pbar i, .rep-sum-total td { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
