@@ -46,8 +46,9 @@ async function sendMail(to, subject, text, { kind = null, attachPath = null } = 
     const t = (await r.text()).trim();
     if (!r.ok || !/^ok/.test(t)) throw new Error(`Gmail (Apps Script): ${r.status} ${t.slice(0, 160).replace(/<[^>]+>/g, ' ')}`);
     // סקריפט ישן עונה "ok" (שולח בלי עיצוב); סקריפט מעודכן עונה "ok-html"
-    if (html) setSetting('gas_html', /^ok-(html|v3)/.test(t) ? '1' : '0');
-    setSetting('gas_v3', t === 'ok-v3' ? '1' : '0');
+    if (html) setSetting('gas_html', /^ok-(html|v3|v4)/.test(t) ? '1' : '0');
+    setSetting('gas_v3', /^ok-v[34]$/.test(t) ? '1' : '0');
+    setSetting('gas_v4', t === 'ok-v4' ? '1' : '0');
     return;
   }
   if (provider === 'brevo') {

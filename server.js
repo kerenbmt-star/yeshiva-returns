@@ -27,6 +27,9 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: '2mb' }));
 app.use(auth.loadUser);
+// יומן שינויים: כל פעולה שמשנה משהו נרשמת (מי, מה, מתי)
+const audit = require('./src/audit');
+app.use(audit.middleware);
 app.use(express.static(path.join(__dirname, 'public')));
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -829,7 +832,7 @@ app.get('/api/mail/overview', auth.requireAdmin, (req, res) => {
   for (const [k, v] of Object.entries(MH.DESIGN)) if (!set[k]) set[k] = v;
   const admin = db.prepare("SELECT email FROM users WHERE role='admin' AND active=1 AND email IS NOT NULL AND email<>'' ORDER BY id LIMIT 1").get();
   res.json({
-    status: integ.emailStatus(), settings: set, gasV3: getSetting('gas_v3'),
+    status: integ.emailStatus(), settings: set, gasV3: getSetting('gas_v3'), gasV4: getSetting('gas_v4'),
     groups: Object.fromEntries(['voicemail', 'worker', 'admin', 'contact'].map((g) => [g, MH.groupCfg(g) || {}])), fonts: Object.keys(MH.FONTS), gasSecret: getSetting('gas_secret'), gasHtml: getSetting('gas_html'),
     adminEmail: admin ? admin.email : '', sentToday: db.prepare("SELECT COUNT(*) n FROM email_outbox WHERE status='sent' AND substr(sent_at,1,10) = date('now','localtime')").get().n,
     waiting: db.prepare("SELECT COUNT(*) n FROM email_outbox WHERE status IN ('draft','queued')").get().n,
@@ -1543,7 +1546,7 @@ app.get('/api/imports', (req, res) => {
 
 // ---------- הגדרות ----------
 const TEXT_KEYS = Object.keys(MSG.DEFAULTS);
-const SETTING_KEYS = [...TEXT_KEYS, 'retry_mode', 'retry_after_days', 'retry_time', 'retry_skip_worker', 'ui_theme', 'ui_zoom', 'ui_anim', 'ui_icons', 'rep_style', 'rep_color', 'call_ring_seconds', 'record_max_seconds', 'mail_vm_wait_minutes', 'popup_who', 'same_number_gap_minutes', 'unanswered_after_minutes', 'friday_stop_hour', 'work_days', 'outcome_no_answer_days', 'outcome_no_answer_tries', 'outcome_promised_check_days', 'outcome_waiting_after_days', 'outcome_method_check_days', 'outcome_cancel_days', 'backup_keep', 'push_enabled', 'popup_enabled', 'popup_sound', 'popup_seconds', 'popup_title', 'popup_text', 'voice_layout', 'mail_mute_until', 'mail_subject_voicemail', 'mail_design_voicemail', 'mail_design_worker', 'mail_design_admin', 'mail_design_contact', 'mail_style', 'mail_font', 'mail_font_size', 'mail_color', 'mail_bg', 'mail_header_title', 'mail_header_sub', 'mail_logo', 'mail_footer', 'mail_footer_note', 'mail_buttons', 'mail_test_mode', 'mail_daily_limit', 'mail_shabbat', 'mail_weekly_day', 'mail_weekly_excel', 'mail_worker_alert_days', 'mail_worker_alert_min', 'mail_contact_reminder_days', 'mail_contact_reminder_max', 'mail_contact_expiry_days', 'mail_morning', 'mail_nudge', 'mail_urgent', 'mail_stale', 'mail_new_case', 'mail_callback', 'mail_admin_daily', 'mail_weekly', 'mail_escalation', 'mail_worker_alert', 'mail_failures', 'mail_contact_return', 'mail_contact_reminder', 'mail_contact_expiry', 'mail_contact_return_subject', 'mail_contact_return_body', 'mail_contact_reminder_subject', 'mail_contact_reminder_body', 'mail_contact_expiry_subject', 'mail_contact_expiry_body', 'email_from_name', 'gas_url', 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
+const SETTING_KEYS = [...TEXT_KEYS, 'retry_mode', 'retry_after_days', 'retry_time', 'retry_skip_worker', 'ui_theme', 'ui_zoom', 'ui_anim', 'ui_icons', 'backup_offsite', 'backup_offsite_hour', 'backup_email', 'health_enabled', 'health_units_min', 'worker_updates_to', 'audit_keep_days', 'rep_style', 'rep_color', 'call_ring_seconds', 'record_max_seconds', 'mail_vm_wait_minutes', 'popup_who', 'same_number_gap_minutes', 'unanswered_after_minutes', 'friday_stop_hour', 'work_days', 'outcome_no_answer_days', 'outcome_no_answer_tries', 'outcome_promised_check_days', 'outcome_waiting_after_days', 'outcome_method_check_days', 'outcome_cancel_days', 'backup_keep', 'push_enabled', 'popup_enabled', 'popup_sound', 'popup_seconds', 'popup_title', 'popup_text', 'voice_layout', 'mail_mute_until', 'mail_subject_voicemail', 'mail_design_voicemail', 'mail_design_worker', 'mail_design_admin', 'mail_design_contact', 'mail_style', 'mail_font', 'mail_font_size', 'mail_color', 'mail_bg', 'mail_header_title', 'mail_header_sub', 'mail_logo', 'mail_footer', 'mail_footer_note', 'mail_buttons', 'mail_test_mode', 'mail_daily_limit', 'mail_shabbat', 'mail_weekly_day', 'mail_weekly_excel', 'mail_worker_alert_days', 'mail_worker_alert_min', 'mail_contact_reminder_days', 'mail_contact_reminder_max', 'mail_contact_expiry_days', 'mail_morning', 'mail_nudge', 'mail_urgent', 'mail_stale', 'mail_new_case', 'mail_callback', 'mail_admin_daily', 'mail_weekly', 'mail_escalation', 'mail_worker_alert', 'mail_failures', 'mail_contact_return', 'mail_contact_reminder', 'mail_contact_expiry', 'mail_contact_return_subject', 'mail_contact_return_body', 'mail_contact_reminder_subject', 'mail_contact_reminder_body', 'mail_contact_expiry_subject', 'mail_contact_expiry_body', 'email_from_name', 'gas_url', 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
   'office_phone', 'part_pause', 'show_hebrew_dates', 'accent_color', 'admin_home', 'session_days', 'daily_call_limit', 'retry_unanswered_hours', 'retry_unanswered_max', 'min_days_between_auto', 'warm_check', 'callback_same_minutes', 'google_client_id', 'shabbat_stop_minutes', 'shabbat_resume', 'block_chol_hamoed', 'block_tisha_bav', 'tts_rate', 'tts_voice', 'google_tts_key', 'google_tts_voice', 'transcription_mode', 'stt_openai_key', 'stt_openai_model', 'tab_icons', 'yemot_system', 'yemot_password', 'yemot_template_id', 'yemot_ivr_path', 'yemot_caller_id', 'nedarim_target', 'email_provider', 'brevo_api_key', 'email_from_name', 'new_contact_days', 'escalate_days', 'morning_hour', 'nudge_hour', 'urgent_hours', 'org_name', 'stale_days', 'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_pass', 'smtp_from', 'phone_provider', 'phone_api_url', 'phone_api_key', 'phone_caller_id', 'phone_message'];
 app.get('/api/settings', auth.requireAdmin, (req, res) => {
   const out = {};
@@ -1567,6 +1570,16 @@ app.get('/api/settings', auth.requireAdmin, (req, res) => {
 });
 app.put('/api/settings', auth.requireAdmin, (req, res) => {
   const body = req.body || {};
+  // ליומן השינויים: מה השתנה, עם שם השדה כמו שהוא מופיע במסך
+  try {
+    const labels = body._labels && typeof body._labels === 'object' ? body._labels : {};
+    const SECRET = /pass|secret|key|token|_data$/i;
+    const ch = SETTING_KEYS.filter((k) => body[k] !== undefined && body[k] !== '********' && String(body[k]) !== String(getSetting(k) ?? ''))
+      .map((k) => { const l = String(labels[k] || k).replace(/\s+/g, ' ').slice(0, 60); if (SECRET.test(k)) return `${l}: שונה`;
+        const f = (v) => { v = String(v ?? '').replace(/\s+/g, ' '); return v ? (v.length > 50 ? v.slice(0, 50) + '…' : v) : '(ריק)'; };
+        return `${l}: ${f(getSetting(k))} ← ${f(body[k])}`; });
+    req.auditDetail = ch.length ? ch.join(' | ') : 'בלי שינוי';
+  } catch (_) { /* */ }
   const smtpChanged = ['email_provider', 'gas_url', 'brevo_api_key', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from', 'smtp_secure'].some((k) => body[k] !== undefined && body[k] !== '********' && body[k] !== getSetting(k));
   for (const k of SETTING_KEYS) {
     if (body[k] === undefined) continue;
@@ -1713,6 +1726,12 @@ app.get('/api/backup', auth.requireAdmin, wrap(async (req, res) => {
   res.download(file, path.basename(file));
 }));
 
+// ---------- יומן שינויים, בדיקת תקינות, גיבוי מחוץ לשרת (מנהל בלבד) ----------
+app.get('/api/audit', auth.requireAdmin, (req, res) => res.json({ ...audit.list(req.query || {}), users: db.prepare('SELECT id, full_name, role, active FROM users ORDER BY full_name').all(), owner: (db.prepare("SELECT id, full_name FROM users WHERE role = 'admin' AND active = 1 ORDER BY id LIMIT 1").get() || {}), updatesTo: getSetting('worker_updates_to') || '', keepDays: getSetting('audit_keep_days') || '365' }));
+app.get('/api/health', auth.requireAdmin, (req, res) => { const H = require('./src/health'); res.json({ last: H.last(), owner: H.ownerEmail(), folder: H.DRIVE_FOLDER, offsite: { last: getSetting('backup_offsite_last') || '', error: getSetting('backup_offsite_error') || '' } }); });
+app.post('/api/health/run', auth.requireAdmin, wrap(async (req, res) => res.json(await require('./src/health').check())));
+app.post('/api/backup/offsite', auth.requireAdmin, wrap(async (req, res) => { const r = await require('./src/health').offsiteBackup({ force: true }); if (r.error) return bad(res, r.error); res.json(r); }));
+
 // ---------- שגיאות ----------
 app.use('/api', (req, res) => bad(res, 'לא נמצא', 404));
 app.use((err, req, res, _next) => {
@@ -1819,6 +1838,12 @@ if (require.main === module) {
     setTimeout(() => require('./src/integrations').processYemot().then((x) => console.log('[yemot] startup send', JSON.stringify(x))).catch((e) => console.error('[yemot] startup send failed', e.message)), 12000);
     dailyBackup();
     setInterval(dailyBackup, 6 * 3600e3);
+    // כל רבע שעה: גיבוי מחוץ לשרת (פעם ביום, מהשעה שנקבעה), בדיקת תקינות של הבוקר, ניקוי יומן ישן
+    const hourly = () => { const H = require('./src/health');
+      dailyBackup().then(() => H.offsiteBackup()).catch((e) => console.error('[offsite]', e.message));
+      H.daily().catch((e) => console.error('[health]', e.message));
+      try { audit.cleanup(); } catch (e) { console.error('[audit cleanup]', e.message); } };
+    setTimeout(hourly, 60e3); setInterval(hourly, 15 * 60e3);
   });
 }
 module.exports = app;

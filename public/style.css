@@ -529,3 +529,12 @@ body[data-rep="bw"] .report .rep-table tbody tr:nth-child(even) { background: #f
   .day-chart { height: 90px; }
   .statement { font-size: 10.5pt; }
 }
+/* ---------- בדיקת תקינות ויומן שינויים ---------- */
+.health-t td { padding: 8px 10px; }
+.health-t td:first-child { width: 170px; }
+.health-t td:nth-child(2) { width: 120px; }
+.au-filters { gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.au-t td { vertical-align: top; }
+.au-t .au-d { max-width: 520px; color: var(--muted); line-height: 1.5; }
+.au-link { cursor: pointer; }
+.au-link:hover td { background: var(--primary-soft); }

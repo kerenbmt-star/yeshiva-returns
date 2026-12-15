@@ -209,7 +209,7 @@ function notifLabel(n) {
 }
 // ---------- חלון ההתראות של הפעמון: צר וצפוף, נפתח מתחת לפעמון ----------
 const NOTIF_KIND = { followup_due: ['📅', 'מועד מעקב'], stale: ['⏳', 'לא טופל'], assigned: ['👤', 'שיוך'], morning: ['☀️', 'בוקר'], nudge: ['⏰', 'תזכורת'], urgent: ['❗', 'דחוף'], escalation: ['🔺', 'הסלמה'],
-  weekly: ['📊', 'סיכום שבועי'], dashboard: ['📊', 'דשבורד יומי'], voice: ['📞', 'שיחה'], voicemail: ['🎙️', 'הודעה קולית'], import: ['📥', 'תיקים חדשים'], cancel: ['✋', 'בקשת ביטול'] };
+  weekly: ['📊', 'סיכום שבועי'], dashboard: ['📊', 'דשבורד יומי'], voice: ['📞', 'שיחה'], voicemail: ['🎙️', 'הודעה קולית'], import: ['📥', 'תיקים חדשים'], cancel: ['✋', 'בקשת ביטול'], worker_update: ['✍️', 'עדכון של עובד'], health: ['🩺', 'בדיקת תקינות'] };
 function timeAgo(s) {
   const t = new Date(String(s).replace(' ', 'T')).getTime(); if (!t) return '';
   const m = Math.round((Date.now() - t) / 60000);
@@ -1289,7 +1289,8 @@ async function renderSettings() {
     document.getElementById('voiceDays').value = [...document.querySelectorAll('[data-day]')].filter((c) => c.checked).map((c) => c.dataset.day).join(',');
     document.getElementById('tabIcons').value = JSON.stringify(Object.fromEntries([...document.querySelectorAll('[data-icon]')].filter((i) => i.value.trim()).map((i) => [i.dataset.icon, i.value.trim()])));
   };
-  const save = () => { prep(); return api('PUT', '/api/settings', formData(document.getElementById('sf'))).then(async (r) => { const me = await api('GET', '/api/me'); state.tabIcons = me.tabIcons || {}; return r; }); };
+  const fieldLabels = (form) => Object.fromEntries([...form.querySelectorAll('[name]')].map((el) => { const f = el.closest('.field, label'); const l = f && f.querySelector('label') ? f.querySelector('label').textContent : (f ? f.textContent : ''); return [el.name, String(l || '').trim().slice(0, 60)]; }).filter(([, l]) => l));
+  const save = () => { prep(); return api('PUT', '/api/settings', { ...formData(document.getElementById('sf')), _labels: fieldLabels(document.getElementById('sf')) }).then(async (r) => { const me = await api('GET', '/api/me'); state.tabIcons = me.tabIcons || {}; return r; }); };
   document.getElementById('favFile').onchange = (e) => {
     const f = e.target.files[0]; if (!f) return;
     if (f.size > 300000) return toast('הקובץ גדול מדי (עד 300KB)', true);
@@ -1399,6 +1400,8 @@ const SET_CATS = [
   ['popup', '🔔 חלון קופץ', ['חלון קופץ']],
   ['import', '📥 ייבוא קבצים', ['ייבוא קבצים']],
   ['backup', '💾 גיבוי וייצוא', ['גיבוי וייצוא']],
+  ['health', '🩺 בדיקת תקינות וגיבוי', null, '#/settings/health'],
+  ['audit', '📜 יומן שינויים', null, '#/settings/audit'],
 ];
 function setNavHtml(active) {
   return `<nav class="set-nav">${SET_CATS.map(([k, l]) => `<button type="button" data-cat="${k}" class="${k === active ? 'active' : ''}">${useIcons() && IC_PATHS[k] ? svgIc(k) + esc(l.replace(/^[^א-תA-Za-z]+/, '')) : l}</button>`).join('')}</nav>`;
@@ -1463,11 +1466,22 @@ async function renderMailManager() {
   if (d.secret !== '${d.gasSecret}') return ContentService.createTextOutput('bad secret');
   var o = { to: d.to, subject: d.subject, body: d.body, name: d.name || '' };
   if (d.html) o.htmlBody = d.html;
-  if (d.attachments && d.attachments.length) o.attachments = d.attachments.map(function (a) {
+  var files = (d.attachments || []).map(function (a) {
     return Utilities.newBlob(Utilities.base64Decode(a.data), a.type, a.name);
   });
+  if (d.drive) {
+    var it = DriveApp.getFoldersByName(d.drive.folder);
+    var f = it.hasNext() ? it.next() : DriveApp.createFolder(d.drive.folder);
+    files.forEach(function (b) { f.createFile(b); });
+    var all = [], fi = f.getFiles();
+    while (fi.hasNext()) all.push(fi.next());
+    all.sort(function (a, b) { return b.getDateCreated() - a.getDateCreated(); });
+    all.slice(d.drive.keep || 30).forEach(function (x) { x.setTrashed(true); });
+    if (!d.to) return ContentService.createTextOutput('ok-v4');
+  }
+  if (files.length) o.attachments = files;
   MailApp.sendEmail(o);
-  return ContentService.createTextOutput('ok-v3');
+  return ContentService.createTextOutput('ok-v4');
 }`;
   const STAT = { sent: ['נשלח', 'pill-ok'], failed: ['נכשל', 'pill-off'], draft: ['ממתין', 'pill-mid'], queued: ['ממתין', 'pill-mid'], muted: ['הושתק – לא נשלח', 'pill-off'] };
   const KINDN = { voicemail: 'הודעה קולית', morning: 'סיכום בוקר', nudge: 'תזכורת צהריים', urgent: 'מועד שיחה', stale: 'לא טופל', new_case: 'תיקים חדשים', callback: 'עבר למשרד', dashboard: 'דשבורד יומי', weekly: 'סיכום שבועי', escalation: 'איחור', worker_alert: 'עובד שלא טיפל', failures: 'תקלות', contact_return: 'לאדם: תיק חדש', contact_reminder: 'לאדם: תזכורת', contact_expiry: 'לאדם: תוקף' };
@@ -1485,7 +1499,7 @@ async function renderMailManager() {
            <span class="nowrap"><input type="number" id="muteN" min="1" max="999" placeholder="מספר" style="width:70px"> <select id="muteU" style="width:auto"><option value="1">שעות</option><option value="24">ימים</option></select> <button type="button" class="btn sm" data-mute="custom">השתק</button></span>`}</div>
       ${testOn ? `<div class="notice warn" style="margin-top:10px"><b>מצב בדיקה פעיל:</b> כל המיילים מגיעים רק אל ${esc(d.adminEmail || 'המנהל')}, ובנושא כתוב למי היו אמורים להגיע. כשהכל נראה טוב – לכבות למטה ב"הגדרות כלליות".</div>` : ''}
       ${d.usersNoEmail.length ? `<p class="small muted" style="margin:8px 0 0">בלי כתובת מייל (לא יקבלו מיילים): ${d.usersNoEmail.map(esc).join(', ')} – אפשר להוסיף במסך <a href="#/users">עובדים</a>.</p>` : ''}
-      ${d.gasV3 !== '1' ? `<div class="notice warn" style="margin-top:10px"><b>צעד אחד אחרון (דקה, פעם אחת):</b> כדי שהמיילים יגיעו <b>מעוצבים ועם קובץ ההקלטה מצורף</b>, צריך להחליף את הקוד ב-script.google.com בקוד החדש – ההוראות בכרטיס "חיבור Gmail" למטה. עד אז המיילים נשלחים כטקסט פשוט, בלי קובץ.</div>` : ''}
+      ${d.gasV4 !== '1' ? `<div class="notice warn" style="margin-top:10px"><b>צעד אחד אחרון (דקה, פעם אחת):</b> כדי שהמיילים יגיעו <b>מעוצבים ועם קבצים מצורפים</b> (הקלטה, Excel, גיבוי) ושהגיבוי יישמר גם בגוגל דרייב, צריך להחליף את הקוד ב-script.google.com בקוד החדש – ההוראות בכרטיס "חיבור Gmail" למטה. עד אז המיילים נשלחים כטקסט פשוט, בלי קובץ.</div>` : ''}
     </div>
     <div class="card"><h2>מי מקבל ומתי</h2>
       <p class="small muted">כל שורה – סוג מייל. מדליקים/מכבים במתג, ומשנים מספרים ישר בתוך המשפט. בשבת ובחג לא נשלח כלום (המיילים יוצאים אחרי).</p>
@@ -1541,8 +1555,8 @@ async function renderMailManager() {
     <div class="card"><h2>🔌 חיבור Gmail <span class="badge ${st ? 'pill-ok' : 'pill-off'}">${st ? 'פעיל' : 'לא מחובר'}</span></h2>
       <div class="row"><input type="email" id="mmTest" value="${esc(d.adminEmail || '')}" placeholder="כתובת לבדיקה" style="width:260px"><button type="button" class="btn" id="mmTestBtn">שליחת מייל בדיקה</button>
         ${st ? '<button type="button" class="btn danger" id="mmOff">כיבוי כל המיילים</button>' : ''}</div>
-      <details ${st && d.gasV3 === '1' ? '' : 'open'} style="margin-top:10px"><summary class="small"><b>הוראות התקנה / עדכון הקוד</b>${st ? ' (כבר מחובר ✓)' : ''}</summary>
-        ${st && d.gasV3 !== '1' ? `<div class="notice info small" style="margin:8px 0"><b>עדכון הקוד (פעם אחת, דקה):</b> נכנסים לפרויקט ב-<a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> ← מוחקים את הקוד ומדביקים את הקוד החדש למטה ← 💾 ← <b>פריסה (Deploy) ← ניהול פריסות (Manage deployments)</b> ← ✏️ ← בגרסה (Version) בוחרים <b>גרסה חדשה (New version)</b> ← <b>פריסה</b>. הכתובת נשארת אותה כתובת.</div>` : ''}
+      <details ${st && d.gasV4 === '1' ? '' : 'open'} style="margin-top:10px"><summary class="small"><b>הוראות התקנה / עדכון הקוד</b>${st ? ' (כבר מחובר ✓)' : ''}</summary>
+        ${st && d.gasV4 !== '1' ? `<div class="notice info small" style="margin:8px 0"><b>עדכון הקוד (פעם אחת, דקה):</b> נכנסים לפרויקט ב-<a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> ← מוחקים את הקוד ומדביקים את הקוד החדש למטה ← 💾 ← <b>פריסה (Deploy) ← ניהול פריסות (Manage deployments)</b> ← ✏️ ← בגרסה (Version) בוחרים <b>גרסה חדשה (New version)</b> ← <b>פריסה</b>. הכתובת נשארת אותה כתובת.</div>` : ''}
         <ol class="small" style="line-height:1.9">
           <li>נכנסים ל-<a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> עם חשבון ה-Gmail שממנו שולחים. נפתח פרויקט חדש.</li>
           <li>מוחקים את מה שכתוב ומדביקים את הקוד למטה (כפתור "העתקה"). לוחצים 💾.</li>
@@ -1565,6 +1579,7 @@ async function renderMailManager() {
       if (el.type === 'radio') { if (el.checked) out[k] = el.value; return; }
       out[k] = el.dataset.sw != null ? (el.checked ? '1' : '0') : el.value;
     });
+    out._labels = Object.fromEntries(MAIL_ROWS.flatMap(([, rows]) => rows.map((r) => [r.k, 'מייל: ' + r.name])));
     return out;
   };
   const designKeys = ['mail_style', 'mail_font', 'mail_font_size', 'mail_color', 'mail_bg', 'mail_header_title', 'mail_header_sub', 'mail_logo', 'mail_footer', 'mail_footer_note', 'mail_buttons'];
@@ -1845,6 +1860,8 @@ async function route() {
     else if (h.startsWith('#/control') && can('control')) await renderControl();
     else if (h.startsWith('#/voice')) await renderVoice();
     else if (h.startsWith('#/settings/mail') && isAdmin()) await renderMailManager();
+    else if (h.startsWith('#/settings/health') && isAdmin()) await renderHealth();
+    else if (h.startsWith('#/settings/audit') && isAdmin()) await renderAudit();
     else if (h.startsWith('#/settings/voice') && isAdmin()) await renderVoiceManager();
     else if ((h.startsWith('#/settings/sources') || h.startsWith('#/sources')) && isAdmin()) await renderSources();
     else if ((h.startsWith('#/settings/automation') || h.startsWith('#/automation')) && isAdmin()) await renderAutomation();
@@ -2430,6 +2447,73 @@ async function renderReport() {
   };
 }
 
+// ---------- 🩺 בדיקת תקינות + גיבוי מחוץ לשרת ----------
+async function renderHealth() {
+  const [d, sd] = await Promise.all([api('GET', '/api/health'), api('GET', '/api/settings')]);
+  const S = sd.settings || {};
+  const ST = { ok: ['✓ תקין', 'pill-ok'], warn: ['כדאי לבדוק', 'pill-mid'], bad: ['תקלה', 'pill-off'], off: ['כבוי', ''] };
+  const L = d.last;
+  const opt = (k, arr, def = '') => `<select name="${k}">${arr.map(([v, t]) => `<option value="${v}" ${String(S[k] ?? def) === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  const hours = Array.from({ length: 24 }, (_, h) => [String(h), `${String(h).padStart(2, '0')}:00`]);
+  $app.innerHTML = shell('settings', settingsFrame('health', `
+    <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">🩺 בדיקת תקינות</h2><button class="btn primary" id="hRun">בדיקה עכשיו</button></div>
+      <p class="small muted">כל בוקר (בשעת הבוקר שבהגדרות) המערכת בודקת שהכל עובד. אם משהו לא תקין – מגיעה התראה בפעמון ומייל למנהלים.</p>
+      ${L ? `<table class="health-t"><tbody>${L.items.map((x) => `<tr><td><b>${esc(x.label)}</b></td><td><span class="badge ${ST[x.state][1]}">${ST[x.state][0]}</span></td><td class="small">${esc(x.msg)}</td></tr>`).join('')}</tbody></table>
+        <p class="small muted" style="margin:6px 0 0">נבדק לאחרונה: ${fdate(L.at)}</p>` : '<div class="empty">עוד לא נבדק – לוחצים "בדיקה עכשיו"</div>'}
+    </div>
+    <form class="card" id="hf"><h2>☁️ גיבוי יומי מחוץ לשרת</h2>
+      <p class="small muted">חוץ מהגיבוי שבשרת, פעם ביום נשלח עותק מלא של כל המערכת (מכווץ) – כדי שגם אם יקרה משהו לשרת, שום דבר לא ילך לאיבוד. לא נשלח בשבת וחג.</p>
+      <div class="grid3">
+        <div class="field"><label>לאן לשלוח</label>${opt('backup_offsite', [['email', 'למייל שלי'], ['drive', 'לתיקייה בגוגל דרייב'], ['both', 'גם למייל וגם לדרייב'], ['off', 'כבוי']], 'email')}</div>
+        <div class="field"><label>באיזו שעה</label>${opt('backup_offsite_hour', hours, '2')}</div>
+        <div class="field"><label>מייל לגיבוי</label><input type="email" name="backup_email" value="${esc(S.backup_email || '')}" placeholder="${esc(d.owner || 'המייל של המנהל')}" dir="ltr"></div>
+      </div>
+      <p class="small muted">בדרייב – נשמר בתיקייה "${esc(d.folder)}" בחשבון של ה-Gmail שמחובר, ונשמרים ${esc(S.backup_keep || '30')} הגיבויים האחרונים. לדרייב ולקובץ המצורף צריך את הקוד המעודכן של Gmail (✉️ ניהול מיילים).</p>
+      <p class="small">${d.offsite.last ? `✓ נשלח לאחרונה: <b>${fdate(d.offsite.last)}</b>` : 'עוד לא נשלח גיבוי מחוץ לשרת.'}${d.offsite.error ? ` <span class="overdue">· ${esc(d.offsite.error)}</span>` : ''}</p>
+      <h3 style="margin-top:14px">🩺 הגדרות הבדיקה</h3>
+      <div class="grid3">
+        <div class="field"><label>בדיקה יומית</label>${opt('health_enabled', [['1', 'פעילה'], ['0', 'כבויה']], '1')}</div>
+        <div class="field"><label>להזהיר כשנשארות פחות יחידות בימות מ-</label><input name="health_units_min" type="number" min="0" value="${esc(S.health_units_min || '100')}"></div>
+      </div>
+      <div class="row"><button class="btn primary">שמירה</button><button type="button" class="btn" id="hSend">☁️ לשלוח גיבוי עכשיו</button></div>
+    </form>`));
+  bindShell(); bindSetNav();
+  document.getElementById('hRun').onclick = async (e) => { e.target.disabled = true; e.target.textContent = 'בודק...'; try { await api('POST', '/api/health/run'); renderHealth(); } catch (err) { toast(err.message, true); e.target.disabled = false; } };
+  document.getElementById('hf').onsubmit = async (e) => { e.preventDefault(); const f = e.target; await api('PUT', '/api/settings', { ...formData(f), _labels: { backup_offsite: 'גיבוי מחוץ לשרת', backup_offsite_hour: 'שעת הגיבוי', backup_email: 'מייל לגיבוי', health_enabled: 'בדיקת תקינות יומית', health_units_min: 'מינימום יחידות' } }); toast('נשמר'); };
+  document.getElementById('hSend').onclick = async (e) => { e.target.disabled = true; e.target.textContent = 'שולח...'; try { const r = await api('POST', '/api/backup/offsite'); toast(`הגיבוי נשלח (${r.size})`); renderHealth(); } catch (err) { toast(err.message, true); e.target.disabled = false; e.target.textContent = '☁️ לשלוח גיבוי עכשיו'; } };
+}
+// ---------- 📜 יומן שינויים: מי שינה מה ומתי ----------
+async function renderAudit() {
+  const f = state.auditF || (state.auditF = { user: '', area: '', from: '', to: '', q: '' });
+  const d = await api('GET', '/api/audit?' + new URLSearchParams(Object.fromEntries(Object.entries(f).filter(([, v]) => v))));
+  const AREA_IC = { 'תיק': '🗂️', 'איש קשר': '👤', 'הודעות קוליות': '🎙️', 'הגדרות': '⚙️', 'משתמשים': '👥', 'ייבוא': '📥', 'מיילים': '✉️', 'ימות המשיח': '📞', 'אוטומציות': '🤖', 'כניסה': '🔑', 'מערכת': '🩺' };
+  const link = (r) => { const [k, id] = String(r.ref || '').split(':'); return k === 'case' ? `#/case/${id}` : k === 'contact' ? `#/person/${id}` : ''; };
+  const who = [['', `רק ${d.owner.full_name || 'המנהל הראשי'} (המנהל הראשי)`], ['admins', 'כל המנהלים'], ...d.users.filter((u) => u.active && u.id !== d.owner.id).map((u) => [String(u.id), `רק ${u.full_name}`]), ['off', 'כבוי – בלי התראות']];
+  $app.innerHTML = shell('settings', settingsFrame('audit', `
+    <div class="card"><h2>🔔 התראה בפעמון על עדכונים של עובדים</h2>
+      <p class="small muted">כל פעם שעובד כותב הערה, מתעד שיחה, משנה סטטוס, מעביר תיק או שולח הודעה – מופיעה שורה ברשימת ההתראות של הפעמון 🔔 (בלחיצה – עוברים לתיק).</p>
+      <div class="row"><label class="small" style="margin:0">מי מקבל</label><select id="wuTo" class="inline-select">${who.map(([v, t]) => `<option value="${v}" ${d.updatesTo === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+    </div>
+    <div class="card"><h2>📜 יומן שינויים</h2>
+      <p class="small muted">כל פעולה שמשנה משהו באתר נרשמת כאן: מי, מה ומתי – בתיקים, אנשי קשר, הגדרות, משתמשים, ייבוא ושליחות. נשמר ${esc(d.keepDays)} ימים אחורה.</p>
+      <div class="row au-filters">
+        <input type="search" id="auQ" placeholder="חיפוש (שם, פעולה, הערה...)" value="${esc(f.q)}" style="max-width:260px">
+        <select id="auU" class="inline-select"><option value="">כל המשתמשים</option>${d.users.map((u) => `<option value="${u.id}" ${String(f.user) === String(u.id) ? 'selected' : ''}>${esc(u.full_name)}</option>`).join('')}</select>
+        <select id="auA" class="inline-select"><option value="">כל התחומים</option>${d.areas.map((a) => `<option ${f.area === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
+        <label class="small" style="margin:0">מתאריך</label><input type="date" id="auF" value="${esc(f.from)}" style="width:auto"><label class="small" style="margin:0">עד</label><input type="date" id="auT" value="${esc(f.to)}" style="width:auto">
+      </div>
+      <div class="table-wrap"><table class="au-t"><thead><tr><th>מתי</th><th>מי</th><th>תחום</th><th>מה</th><th>פרטים</th></tr></thead><tbody>
+        ${d.rows.map((r) => { const h = link(r); return `<tr ${h ? `class="au-link" data-href="${h}"` : ''}><td class="nowrap small">${fdate(r.created_at)}</td><td class="nowrap"><b>${esc(r.user_name || 'מערכת')}</b></td><td class="nowrap">${AREA_IC[r.area] || '•'} ${esc(r.area)}</td><td>${esc(r.action)}</td><td class="small au-d">${esc(r.detail || '').replace(/ \| /g, '<br>')}</td></tr>`; }).join('') || '<tr><td colspan="5" class="empty">עוד אין שינויים ביומן (היומן מתחיל לרשום מעכשיו)</td></tr>'}
+      </tbody></table></div>
+      ${d.rows.length >= 300 ? '<p class="small muted">מוצגים 300 האחרונים – אפשר לצמצם בחיפוש ובתאריכים.</p>' : ''}
+    </div>`));
+  bindShell(); bindSetNav();
+  document.getElementById('wuTo').onchange = async (e) => { await api('PUT', '/api/settings', { worker_updates_to: e.target.value, _labels: { worker_updates_to: 'התראה בפעמון על עדכוני עובדים' } }); toast('נשמר'); };
+  const set = (id, k) => { document.getElementById(id).onchange = () => { f[k] = document.getElementById(id).value; renderAudit(); }; };
+  set('auU', 'user'); set('auA', 'area'); set('auF', 'from'); set('auT', 'to');
+  let qt; document.getElementById('auQ').oninput = (e) => { clearTimeout(qt); qt = setTimeout(() => { f.q = e.target.value.trim(); renderAudit().then(() => { const q = document.getElementById('auQ'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }); }, 500); };
+  document.querySelectorAll('.au-link').forEach((tr) => (tr.onclick = () => { location.hash = tr.dataset.href; }));
+}
 // ---------- מחולל דוחות: בוחרים סוג, תקופה ומסננים – PDF להדפסה או Excel ----------
 const REP_TYPES = [['progress', '📈 התקדמות לפי תיקים'], ['period', '💰 גבייה לתקופה'], ['workers', '👷 לפי עובד'], ['monthly', '📅 השוואה חודשית']];
 const STATE_HE = { done: ['הושלם לגמרי', 's-ok'], partial: ['הוסדר חלקית', 's-part'], open: ['לא הוסדר', 's-open'], closed: ['נסגר ללא תשלום', 's-closed'] };
