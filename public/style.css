@@ -456,3 +456,6 @@ html:not(.no-anim) .np { animation: npIn .18s ease-out; }
 @media print { .pbar, .pbar i, .rep-sum-total td { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 .bd { white-space: normal; max-width: 260px; }
 .tsum { font-size: 12px; color: var(--muted); white-space: nowrap; margin-top: 1px; }
+/* תצוגה רחבה: מנצלים את רוחב המסך (במקום עמודה צרה באמצע) */
+main { max-width: min(97vw, 1920px); padding: 20px 24px; }
+main:has(.case-layout) { max-width: min(97vw, 1920px); }
