@@ -454,3 +454,4 @@ html:not(.no-anim) .np { animation: npIn .18s ease-out; }
 .rep-sum td, .rep-sum th { text-align: right; }
 .rep-sum-total td { border-top: 2px solid var(--primary); background: var(--surface-2); }
 @media print { .pbar, .pbar i, .rep-sum-total td { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+.bd { white-space: normal; max-width: 260px; }

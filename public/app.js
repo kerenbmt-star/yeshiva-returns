@@ -14,10 +14,16 @@ const srcLabel = (r) => [r.source_name, r.charge_items].filter(Boolean).join(' �
 const caseClosed = (r) => ['resolved', 'unresolvable'].includes(r.status);
 const caseOpenAmt = (r) => (caseClosed(r) || r.open_amount == null ? r.total_amount : r.open_amount);
 function caseBreakdown(r, max = 3) {
+  // סיכום לפי סעיף: כמה הוראות עוד פתוחות בכל סעיף וכמה כסף נשאר, ומה כבר הוסדר
   const ev = String(r.ev_breakdown || '').split('|').filter(Boolean).map((x) => { const [it, a, st] = x.split('~'); return { it, a: +a, done: st && st !== 'open' }; });
-  if (ev.length < 2) return '';
-  const rows = ev.slice(0, max).map((e) => `<div class="bd ${e.done ? 'bd-done' : ''}">${e.done ? '✓' : '•'} ${esc(e.it)} ${money(e.a)}</div>`).join('');
-  return `<div class="bdl" title="${esc(ev.map((e) => `${e.done ? '✓ הוסדר' : '• פתוח'}: ${e.it} – ${e.a}`).join('\n'))}">${rows}${ev.length > max ? `<div class="bd muted">ועוד ${ev.length - max}…</div>` : ''}</div>`;
+  const g = new Map();
+  for (const e of ev) { const x = g.get(e.it) || { it: e.it, on: 0, oa: 0, dn: 0, da: 0 }; if (e.done) { x.dn++; x.da += e.a; } else { x.on++; x.oa += e.a; } g.set(e.it, x); }
+  const groups = [...g.values()];
+  const anyDone = groups.some((x) => x.dn);
+  if (ev.length < 2) return ''; // הוראה אחת – מספיק התיאור הרגיל
+  const line = (x) => `<div class="bd">${x.on ? `• ${esc(x.it)}${x.on > 1 ? ` ×${x.on}` : ''}: <b>${money(x.oa)}</b>` : `<span class="bd-done">✓ ${esc(x.it)}</span>`}${x.on && x.dn ? ` <span class="ok-txt">(✓ ${x.dn} הוסדרו)</span>` : ''}</div>`;
+  const title = groups.map((x) => `${x.it}: ${x.on ? `${x.on} פתוחות – ${x.oa}` : ''}${x.on && x.dn ? ' · ' : ''}${x.dn ? `${x.dn} הוסדרו – ${x.da}` : ''}`).join('\n');
+  return `<div class="bdl" title="${esc(title)}">${groups.slice(0, max).map(line).join('')}${groups.length > max ? `<div class="bd muted">ועוד ${groups.length - max} סעיפים…</div>` : ''}</div>`;
 }
 const $app = document.getElementById('app');
 
