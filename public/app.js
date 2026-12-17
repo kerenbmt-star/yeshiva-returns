@@ -1504,6 +1504,11 @@ async function renderMailManager() {
   const design = (k) => S[k] || '';
   const styleCard = (v, l, desc) => `<label class="mm-style"><input type="radio" name="mm_style" data-k="mail_style" value="${v}" ${design('mail_style') === v ? 'checked' : ''}><span><b>${l}</b><small>${desc}</small></span></label>`;
   const script = `function doPost(e) {
+  try { return handle(e); } catch (err) { return ContentService.createTextOutput('err: ' + err.message); }
+}
+// להרצה פעם אחת מהעורך (▶ הפעלה) – מאשר לסקריפט גישה למייל ולדרייב
+function authorize() { DriveApp.getRootFolder(); MailApp.getRemainingDailyQuota(); }
+function handle(e) {
   var d = JSON.parse(e.postData.contents);
   if (d.secret !== '${d.gasSecret}') return ContentService.createTextOutput('bad secret');
   var o = { to: d.to, subject: d.subject, body: d.body, name: d.name || '' };
@@ -1599,7 +1604,7 @@ async function renderMailManager() {
       <div class="row"><input type="email" id="mmTest" value="${esc(d.adminEmail || '')}" placeholder="כתובת לבדיקה" style="width:260px"><button type="button" class="btn" id="mmTestBtn">שליחת מייל בדיקה</button>
         ${st ? '<button type="button" class="btn danger" id="mmOff">כיבוי כל המיילים</button>' : ''}</div>
       <details ${st && d.gasV4 === '1' ? '' : 'open'} style="margin-top:10px"><summary class="small"><b>הוראות התקנה / עדכון הקוד</b>${st ? ' (כבר מחובר ✓)' : ''}</summary>
-        ${st && d.gasV4 !== '1' ? `<div class="notice info small" style="margin:8px 0"><b>עדכון הקוד (פעם אחת, דקה):</b> נכנסים לפרויקט ב-<a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> ← מוחקים את הקוד ומדביקים את הקוד החדש למטה ← 💾 ← <b>פריסה (Deploy) ← ניהול פריסות (Manage deployments)</b> ← ✏️ ← בגרסה (Version) בוחרים <b>גרסה חדשה (New version)</b> ← <b>פריסה</b>. הכתובת נשארת אותה כתובת.</div>` : ''}
+        ${st ? `<div class="notice info small" style="margin:8px 0"><b>עדכון הקוד (פעם אחת, דקה):</b> נכנסים לפרויקט ב-<a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> ← מוחקים את הקוד ומדביקים את הקוד החדש למטה ← 💾 ← למעלה בוחרים את הפונקציה <b>authorize</b> ולוחצים <b>▶ הפעלה (Run)</b> ומאשרים את הגישה (פעם אחת) ← <b>פריסה (Deploy) ← ניהול פריסות (Manage deployments)</b> ← ✏️ ← בגרסה (Version) בוחרים <b>גרסה חדשה (New version)</b> ← <b>פריסה</b>. הכתובת נשארת אותה כתובת.</div>` : ''}
         <ol class="small" style="line-height:1.9">
           <li>נכנסים ל-<a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> עם חשבון ה-Gmail שממנו שולחים. נפתח פרויקט חדש.</li>
           <li>מוחקים את מה שכתוב ומדביקים את הקוד למטה (כפתור "העתקה"). לוחצים 💾.</li>

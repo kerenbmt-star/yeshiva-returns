@@ -22,6 +22,21 @@ function transporter() {
 }
 
 // שליחה בפועל: Brevo (ממשק HTTP – עובד גם בשרתים שחוסמים SMTP) או SMTP רגיל
+// תשובת שגיאה של גוגל (דף HTML) → הודעה ברורה בעברית עם מה לעשות
+function gasError(status, t) {
+  let msg = String(t || '');
+  if (/^err:/.test(msg)) msg = msg.slice(4).trim();
+  else if (/<html|<!doctype|<script/i.test(msg)) {
+    const txt = msg.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+    const m = txt.match(/(Exception:[^]*?|Error:[^]*?|Authorization[^]*?|You do not have permission[^]*?|שגיאה[^]*?)(\(line \d+[^)]*\)|$)/i);
+    msg = (m ? m[1] : txt).trim().slice(0, 220) || 'דף שגיאה של גוגל';
+  }
+  if (/no item with the given id|could not be found|access denied/i.test(msg)) return 'הסקריפט לא מוצא את תיקיית הגיבוי בדרייב – צריך שהתיקייה תהיה בחשבון ה-Gmail שמחובר (או משותפת איתו בעריכה), ושהקישור נכון. (גוגל: ' + msg.slice(0, 120) + ')';
+  if (/script function not found/i.test(msg)) return 'הקוד בסקריפט לא שלם – צריך להדביק את כל הקוד המעודכן מ"ניהול מיילים" ואז: פריסה ← ניהול פריסות ← ✏️ ← גרסה חדשה ← פריסה.';
+  if (/permission|authoriz|הרשאה|auth\/drive|scopes?/i.test(msg)) return 'צריך לאשר לסקריפט גישה לדרייב (פעם אחת): ב-script.google.com בוחרים למעלה את הפונקציה authorize ← ▶ הפעלה (Run) ← מאשרים. אחר כך: פריסה ← ניהול פריסות ← ✏️ ← גרסה חדשה ← פריסה. (גוגל: ' + msg.slice(0, 120) + ')';
+  if (/^bad secret/.test(msg)) return 'הסקריפט לא מזהה את המערכת – צריך להדביק שוב את הקוד המעודכן מ"ניהול מיילים" (הקוד כולל קוד סודי).';
+  return `${status} ${msg.slice(0, 220)}`;
+}
 async function sendMail(to, subject, text, { kind = null, attachPath = null } = {}) {
   const provider = getSetting('email_provider') || 'smtp';
   const MH = require('./mailHtml');
@@ -44,7 +59,7 @@ async function sendMail(to, subject, text, { kind = null, attachPath = null } = 
     const r = await fetch(getSetting('gas_url'), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow',
       body: JSON.stringify({ secret: getSetting('gas_secret'), to, subject, body: text, html, name, attachments }) });
     const t = (await r.text()).trim();
-    if (!r.ok || !/^ok/.test(t)) throw new Error(`Gmail (Apps Script): ${r.status} ${t.slice(0, 160).replace(/<[^>]+>/g, ' ')}`);
+    if (!r.ok || !/^ok/.test(t)) throw new Error(`Gmail (Apps Script): ${gasError(r.status, t)}`);
     // סקריפט ישן עונה "ok" (שולח בלי עיצוב); סקריפט מעודכן עונה "ok-html"
     if (html) setSetting('gas_html', /^ok-(html|v3|v4)/.test(t) ? '1' : '0');
     setSetting('gas_v3', /^ok-v[34]$/.test(t) ? '1' : '0');
@@ -311,4 +326,4 @@ function markUnanswered() {
   db.prepare("UPDATE voice_calls SET status='failed', error='השליחה לא הושלמה', updated_at=? WHERE status='sending' AND julianday('now','localtime') - julianday(updated_at) > 0.006").run(now());
 }
 
-module.exports = { retryUnanswered, inSendWindow, outboundText, menuText, processYemot, markUnanswered, emailStatus, testEmail, sendMail, queueEmail, flushOutbox, phoneStatus, queueCall, processCallQueue, voiceText };
+module.exports = { gasError, retryUnanswered, inSendWindow, outboundText, menuText, processYemot, markUnanswered, emailStatus, testEmail, sendMail, queueEmail, flushOutbox, phoneStatus, queueCall, processCallQueue, voiceText };

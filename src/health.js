@@ -45,7 +45,7 @@ async function offsiteBackup({ force = false } = {}) {
     };
     const r = await fetch(getSetting('gas_url'), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', body: JSON.stringify(body) });
     const txt = (await r.text()).trim();
-    if (!r.ok || !/^ok/.test(txt)) throw new Error(`Gmail: ${r.status} ${txt.slice(0, 120).replace(/<[^>]+>/g, ' ')}`);
+    if (!r.ok || !/^ok/.test(txt)) throw new Error(require('./integrations').gasError(r.status, txt));
     // סקריפט ישן לא מכיר קבצים מצורפים / דרייב – צריך לעדכן אותו
     if (txt !== 'ok-v4' && (m === 'drive' || m === 'both')) throw new Error('הסקריפט של Gmail ישן – צריך לעדכן אותו (ניהול מיילים ← הקוד המעודכן) כדי שישמור בדרייב');
     if (!/^ok-v[34]$/.test(txt)) throw new Error('הסקריפט של Gmail ישן – המייל יצא בלי הקובץ. צריך לעדכן אותו (ניהול מיילים ← הקוד המעודכן)');
