@@ -581,3 +581,14 @@ body[data-tcol="soft"] .tchip2, body[data-tcol="soft"] .tchip { background: var(
 body[data-tcol="soft"] .tchip.on { border-color: var(--text); box-shadow: none; }
 body[data-tcol="soft"] .ev-multi .evg-h td { background: var(--surface-2); }
 body[data-tcol="soft"] .evg-hd b, body[data-tcol="soft"] .evg-cur { color: var(--text); }
+
+/* 🗄️ מסך הגיבויים */
+.bk-hero { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; border-inline-start: 5px solid var(--ok, #15803d); }
+.bk-hero.warn { border-inline-start-color: #d97706; }
+.bk-big { font-size: 40px; line-height: 1; }
+.bk-hero .bk-act { margin-inline-start: auto; }
+.bk-choice { display: flex; gap: 10px; flex-wrap: wrap; margin: 6px 0; }
+.bk-opt { display: flex; gap: 8px; align-items: flex-start; border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; cursor: pointer; min-width: 220px; background: var(--surface); }
+.bk-opt:has(input:checked) { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); background: color-mix(in srgb, var(--primary) 5%, var(--surface)); }
+.bk-opt span { display: flex; flex-direction: column; gap: 2px; }
+.bk-opt small { color: var(--muted); }

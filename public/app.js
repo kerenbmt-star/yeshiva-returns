@@ -1569,7 +1569,8 @@ const SET_CATS = [
   ['popup', '🔔 חלון קופץ', ['חלון קופץ']],
   ['import', '📥 ייבוא קבצים', ['ייבוא קבצים']],
   ['backup', '💾 גיבוי וייצוא', ['גיבוי וייצוא']],
-  ['health', '🩺 בדיקת תקינות וגיבוי', null, '#/settings/health'],
+  ['backups', '🗄️ גיבויים', null, '#/settings/backups'],
+  ['health', '🩺 בדיקת תקינות', null, '#/settings/health'],
   ['audit', '📜 יומן שינויים', null, '#/settings/audit'],
 ];
 function setNavHtml(active) {
@@ -2041,6 +2042,7 @@ async function route() {
     else if (h.startsWith('#/voice')) await renderVoice();
     else if (h.startsWith('#/settings/mail') && isAdmin()) await renderMailManager();
     else if (h.startsWith('#/settings/health') && isAdmin()) await renderHealth();
+    else if (h.startsWith('#/settings/backups') && isAdmin()) await renderBackups();
     else if (h.startsWith('#/settings/audit') && isAdmin()) await renderAudit();
     else if (h.startsWith('#/settings/voice') && isAdmin()) await renderVoiceManager();
     else if ((h.startsWith('#/settings/sources') || h.startsWith('#/sources')) && isAdmin()) await renderSources();
@@ -2648,30 +2650,65 @@ async function renderHealth() {
       ${L ? `<table class="health-t"><tbody>${L.items.map((x) => `<tr><td><b>${esc(x.label)}</b></td><td><span class="badge ${ST[x.state][1]}">${ST[x.state][0]}</span></td><td class="small">${esc(x.msg)}</td></tr>`).join('')}</tbody></table>
         <p class="small muted" style="margin:6px 0 0">נבדק לאחרונה: ${fdate(L.at)}</p>` : '<div class="empty">עוד לא נבדק – לוחצים "בדיקה עכשיו"</div>'}
     </div>
-    <form class="card" id="hf"><h2>☁️ גיבוי יומי מחוץ לשרת</h2>
-      <p class="small muted">חוץ מהגיבוי שבשרת, פעם ביום נשלח עותק מלא של כל המערכת (מכווץ) – כדי שגם אם יקרה משהו לשרת, שום דבר לא ילך לאיבוד. לא נשלח בשבת וחג.</p>
-      <div class="grid3">
-        <div class="field"><label>לאן לשלוח</label>${opt('backup_offsite', [['email', 'למייל שלי'], ['drive', 'לתיקייה בגוגל דרייב'], ['both', 'גם למייל וגם לדרייב'], ['off', 'כבוי']], 'email')}</div>
-        <div class="field"><label>באיזו שעה</label>${opt('backup_offsite_hour', hours, '2')}</div>
-        <div class="field"><label>מייל לגיבוי</label><input type="email" name="backup_email" value="${esc(S.backup_email || '')}" placeholder="${esc(d.owner || 'המייל של המנהל')}" dir="ltr"></div>
-      </div>
-      <div class="field"><label>התיקייה בדרייב (מדביקים את הקישור של התיקייה שפתחת)</label><input type="text" name="backup_drive_folder" value="${esc(S.backup_drive_folder || '')}" placeholder="https://drive.google.com/drive/folders/..." dir="ltr">
-        <div class="small ${S.backup_drive_folder && !d.folderId ? 'overdue' : 'muted'}">${S.backup_drive_folder ? (d.folderId ? '✓ התיקייה זוהתה' : 'הקישור לא נראה כמו קישור לתיקייה – פותחים את התיקייה בדרייב ומעתיקים את הכתובת מלמעלה') : 'אם משאירים ריק – נוצרת לבד תיקייה בשם "' + esc(d.folder) + '"'}</div></div>
-      <p class="small muted">בדרייב – נשמר בחשבון של ה-Gmail שמחובר (התיקייה צריכה להיות של אותו חשבון או משותפת איתו בעריכה), ונשמרים ${esc(S.backup_keep || '30')} הגיבויים האחרונים. לדרייב ולקובץ המצורף צריך את הקוד המעודכן של Gmail (✉️ ניהול מיילים).</p>
-      ${d.account ? `<div class="notice info small">☁️ הגיבוי נכנס לדרייב של החשבון: <b dir="ltr">${esc(d.account)}</b>. התיקייה שבקישור צריכה להיות של החשבון הזה, או משותפת איתו כ"עורך".</div>` : ''}
-      ${d.offsite.note ? `<div class="notice warn small">${esc(d.offsite.note)}</div>` : ''}
-      <p class="small">${d.offsite.last ? `✓ נשלח לאחרונה: <b>${fdate(d.offsite.last)}</b>` : 'עוד לא נשלח גיבוי מחוץ לשרת.'}${d.offsite.error ? ` <span class="overdue">· ${esc(d.offsite.error)}</span>` : ''}</p>
-      <h3 style="margin-top:14px">🩺 הגדרות הבדיקה</h3>
+    <form class="card" id="hf"><h2>🩺 הגדרות הבדיקה</h2>
+      <p class="small muted">הגיבויים עברו למסך משלהם: <a href="#/settings/backups">🗄️ גיבויים</a>.</p>
       <div class="grid3">
         <div class="field"><label>בדיקה יומית</label>${opt('health_enabled', [['1', 'פעילה'], ['0', 'כבויה']], '1')}</div>
         <div class="field"><label>להזהיר כשנשארות פחות יחידות בימות מ-</label><input name="health_units_min" type="number" min="0" value="${esc(S.health_units_min || '100')}"></div>
       </div>
-      <div class="row"><button class="btn primary">שמירה</button><button type="button" class="btn" id="hSend">☁️ לשלוח גיבוי עכשיו</button></div>
+      <div class="row"><button class="btn primary">שמירה</button></div>
     </form>`));
   bindShell(); bindSetNav();
   document.getElementById('hRun').onclick = async (e) => { e.target.disabled = true; e.target.textContent = 'בודק...'; try { await api('POST', '/api/health/run'); renderHealth(); } catch (err) { toast(err.message, true); e.target.disabled = false; } };
   document.getElementById('hf').onsubmit = async (e) => { e.preventDefault(); const f = e.target; await api('PUT', '/api/settings', { ...formData(f), _labels: { backup_drive_folder: 'תיקיית הגיבוי בדרייב', backup_offsite: 'גיבוי מחוץ לשרת', backup_offsite_hour: 'שעת הגיבוי', backup_email: 'מייל לגיבוי', health_enabled: 'בדיקת תקינות יומית', health_units_min: 'מינימום יחידות' } }); toast('נשמר'); };
-  document.getElementById('hSend').onclick = async (e) => { e.target.disabled = true; e.target.textContent = 'שולח...'; try { const r = await api('POST', '/api/backup/offsite'); toast(`הגיבוי נשלח (${r.size})`); renderHealth(); } catch (err) { toast(err.message, true); e.target.disabled = false; e.target.textContent = '☁️ לשלוח גיבוי עכשיו'; } };
+}
+// ---------- 🗄️ גיבויים – מסך פשוט: הכל נשמר לבד, ואפשר להוריד כל גיבוי ----------
+async function renderBackups() {
+  const d = await api('GET', '/api/backups');
+  const fsize = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
+  const when = (iso) => { const x = new Date(iso); return `${fdate(iso.slice(0, 10))} · ${x.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}`; };
+  const last = d.files[0];
+  const fresh = last && Date.now() - new Date(last.at).getTime() < 36 * 3600e3;
+  const drive = ['drive', 'both'].includes(d.mode);
+  const mailOn = ['email', 'both'].includes(d.mode);
+  $app.innerHTML = shell('settings', settingsFrame('backups', `
+    <div class="card bk-hero ${fresh ? 'ok' : 'warn'}">
+      <div class="bk-big">${fresh ? '✅' : '⚠️'}</div>
+      <div><h2 style="margin:0">${fresh ? 'המערכת מגובה' : 'אין גיבוי מהיממה האחרונה'}</h2>
+        <p class="muted" style="margin:4px 0 0">${last ? `הגיבוי האחרון: <b>${when(last.at)}</b>` : 'עוד אין גיבויים'} · כל לילה נשמר גיבוי לבד, ונשמרים ${d.keep} הלילות האחרונים. אין צורך לעשות כלום.</p></div>
+      <div class="row bk-act"><button class="btn primary" id="bkNow">💾 גיבוי עכשיו</button></div>
+    </div>
+    <div class="card"><h2>📧 עותק ליתר ביטחון</h2>
+      <p class="small muted">חוץ מהגיבוי שבמערכת, אפשר לקבל כל לילה עותק במייל – כך שגם אם יקרה משהו לשרת, שום דבר לא ילך לאיבוד.</p>
+      <div class="bk-choice">
+        <label class="bk-opt"><input type="radio" name="bkm" value="email" ${mailOn && !drive ? 'checked' : ''}><span><b>📧 לשלוח לי למייל כל לילה</b><small>${d.email ? `אל ${esc(d.email)}` : 'למייל של המנהל'} · מומלץ</small></span></label>
+        <label class="bk-opt"><input type="radio" name="bkm" value="off" ${d.mode === 'off' ? 'checked' : ''}><span><b>🚫 בלי עותק נוסף</b><small>רק הגיבוי שבמערכת</small></span></label>
+        ${drive ? `<label class="bk-opt"><input type="radio" name="bkm" value="${esc(d.mode)}" checked><span><b>☁️ גוגל דרייב</b><small>מוגדר כרגע (מתקדם)</small></span></label>` : ''}
+      </div>
+      ${!d.gas && d.mode !== 'off' ? '<div class="notice warn small">כדי לשלוח במייל צריך חיבור Gmail (✉️ ניהול מיילים).</div>' : ''}
+      <p class="small">${d.offsite.last ? `✓ נשלח לאחרונה: <b>${fdate(d.offsite.last)}</b>` : ''}${d.offsite.error && d.mode !== 'off' ? ` <span class="overdue">· הפעם האחרונה לא הצליחה${drive ? ' (בעיה בדרייב – אפשר פשוט לבחור "למייל")' : ''}</span>` : ''}</p>
+      <details class="small" style="margin-top:6px"><summary class="muted">מתקדם – גוגל דרייב (לא חובה)</summary>
+        <div style="margin-top:8px">
+          <label class="check"><input type="radio" name="bkm" value="drive" ${d.mode === 'drive' ? 'checked' : ''}> רק לדרייב</label>
+          <label class="check"><input type="radio" name="bkm" value="both" ${d.mode === 'both' ? 'checked' : ''}> גם למייל וגם לדרייב</label>
+          <div class="field" style="margin-top:6px"><label>קישור לתיקייה (אפשר להשאיר ריק – תיווצר לבד תיקייה "${esc(d.folder)}")</label><input type="text" id="bkLink" dir="ltr" value="${esc(d.driveLink)}" placeholder="https://drive.google.com/drive/folders/..."></div>
+          ${d.account ? `<p class="muted">הגיבוי נכנס לדרייב של: <b dir="ltr">${esc(d.account)}</b></p>` : ''}
+          ${d.offsite.note ? `<div class="notice warn small">${esc(d.offsite.note)}</div>` : ''}
+          ${d.offsite.error && drive ? `<div class="notice warn small">${esc(d.offsite.error)}</div>` : ''}
+          <button type="button" class="btn sm" id="bkLinkSave">שמירת הקישור</button>
+        </div>
+      </details>
+    </div>
+    <div class="card"><h2>🗂️ הגיבויים השמורים</h2>
+      <p class="small muted">כל שורה – העתק מלא של כל המערכת. לשחזור – פונים לתמיכה הטכנית עם התאריך הרצוי.</p>
+      ${d.files.length ? `<div class="table-wrap"><table><thead><tr><th>מתי</th><th>סוג</th><th>גודל</th><th></th></tr></thead><tbody>
+        ${d.files.map((f) => `<tr><td>${when(f.at)}</td><td>${f.kind === 'auto' ? '<span class="badge pill-ok">אוטומטי – לילי</span>' : '<span class="badge pill-mid">ידני</span>'}</td><td class="small">${fsize(f.size)}</td><td><a class="btn sm" href="/api/backups/file/${encodeURIComponent(f.name)}">⬇ הורדה למחשב</a></td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="empty">עוד אין גיבויים – לוחצים "גיבוי עכשיו"</div>'}
+    </div>`));
+  bindShell(); bindSetNav();
+  document.getElementById('bkNow').onclick = async (e) => { e.target.disabled = true; e.target.textContent = 'מגבה...'; try { await api('POST', '/api/backups/now'); toast('הגיבוי נשמר ✓'); renderBackups(); } catch (err) { toast(err.message, true); e.target.disabled = false; } };
+  document.querySelectorAll('[name=bkm]').forEach((r) => (r.onchange = async () => { try { await api('PUT', '/api/settings', { backup_offsite: r.value, _labels: { backup_offsite: 'עותק גיבוי נוסף' } }); toast('נשמר ✓'); renderBackups(); } catch (err) { toast(err.message, true); } }));
+  document.getElementById('bkLinkSave').onclick = async () => { try { await api('PUT', '/api/settings', { backup_drive_folder: document.getElementById('bkLink').value.trim(), _labels: { backup_drive_folder: 'תיקיית הגיבוי בדרייב' } }); toast('נשמר ✓'); renderBackups(); } catch (err) { toast(err.message, true); } };
 }
 // ---------- 📜 יומן שינויים: מי שינה מה ומתי ----------
 async function renderAudit() {

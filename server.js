@@ -1746,6 +1746,30 @@ app.get('/api/health', auth.requireAdmin, (req, res) => { const H = require('./s
 app.post('/api/health/run', auth.requireAdmin, wrap(async (req, res) => res.json(await require('./src/health').check())));
 app.post('/api/backup/offsite', auth.requireAdmin, wrap(async (req, res) => { const r = await require('./src/health').offsiteBackup({ force: true }); if (r.error) return bad(res, r.error); res.json(r); }));
 
+// ---------- 🗄️ גיבויים: רשימת הגיבויים שבשרת, גיבוי עכשיו והורדה ----------
+const BK_RE = /^(auto|manual)-[\w.-]+\.db$/;
+app.get('/api/backups', auth.requireAdmin, (req, res) => {
+  const dir = path.join(DATA_DIR, 'backups'); fs.mkdirSync(dir, { recursive: true });
+  const files = fs.readdirSync(dir).filter((x) => BK_RE.test(x)).map((x) => { const st = fs.statSync(path.join(dir, x)); return { name: x, kind: x.startsWith('auto-') ? 'auto' : 'manual', size: st.size, at: st.mtime.toISOString() }; }).sort((a, b) => b.at.localeCompare(a.at));
+  res.json({ files, keep: numSetting('backup_keep', 30, 3, 365), mode: getSetting('backup_offsite') || 'email', email: getSetting('backup_email') || require('./src/health').ownerEmail() || '', gas: (getSetting('email_provider') || '') === 'gas' && !!getSetting('gas_url'),
+    offsite: { last: getSetting('backup_offsite_last') || '', error: getSetting('backup_offsite_error') || '', note: getSetting('backup_offsite_note') || '' }, account: getSetting('gas_account') || '', folder: require('./src/health').DRIVE_FOLDER, folderId: require('./src/health').driveFolderId(), driveLink: getSetting('backup_drive_folder') || '' });
+});
+app.post('/api/backups/now', auth.requireAdmin, wrap(async (req, res) => {
+  const dir = path.join(DATA_DIR, 'backups'); fs.mkdirSync(dir, { recursive: true });
+  const name = `manual-${today()}-${new Date().toTimeString().slice(0, 5).replace(':', '')}.db`;
+  await db.backup(path.join(dir, name));
+  const man = fs.readdirSync(dir).filter((x) => x.startsWith('manual-')).sort();
+  man.slice(0, Math.max(0, man.length - 10)).forEach((x) => fs.unlinkSync(path.join(dir, x)));
+  res.json({ ok: true, name });
+}));
+app.get('/api/backups/file/:name', auth.requireAdmin, (req, res) => {
+  const n = String(req.params.name || '');
+  if (!BK_RE.test(n)) return bad(res, 'קובץ לא תקין');
+  const f = path.join(DATA_DIR, 'backups', n);
+  if (!fs.existsSync(f)) return bad(res, 'הגיבוי לא נמצא', 404);
+  res.download(f, `גיבוי-מערכת-החזרות-${n.replace(/^(auto|manual)-/, '')}`);
+});
+
 // ---------- שגיאות ----------
 app.use('/api', (req, res) => bad(res, 'לא נמצא', 404));
 app.use((err, req, res, _next) => {
