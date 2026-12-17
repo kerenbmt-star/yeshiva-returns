@@ -44,11 +44,14 @@ async function offsiteBackup({ force = false } = {}) {
       ...(m === 'drive' || m === 'both' ? { drive: { folder: DRIVE_FOLDER, id: driveFolderId(), keep: Math.max(3, parseInt(getSetting('backup_keep') || '30', 10) || 30) } } : {}),
     };
     const r = await fetch(getSetting('gas_url'), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', body: JSON.stringify(body) });
-    const txt = (await r.text()).trim();
-    if (!r.ok || !/^ok/.test(txt)) throw new Error(require('./integrations').gasError(r.status, txt));
+    const I = require('./integrations');
+    const txt = I.gasReply(await r.text());
+    if (!r.ok || !/^ok/.test(txt)) throw new Error(I.gasError(r.status, txt));
     // סקריפט ישן לא מכיר קבצים מצורפים / דרייב – צריך לעדכן אותו
-    if (txt !== 'ok-v4' && (m === 'drive' || m === 'both')) throw new Error('הסקריפט של Gmail ישן – צריך לעדכן אותו (ניהול מיילים ← הקוד המעודכן) כדי שישמור בדרייב');
-    if (!/^ok-v[34]$/.test(txt)) throw new Error('הסקריפט של Gmail ישן – המייל יצא בלי הקובץ. צריך לעדכן אותו (ניהול מיילים ← הקוד המעודכן)');
+    if (!/^ok-v[45]$/.test(txt) && (m === 'drive' || m === 'both')) throw new Error('הסקריפט של Gmail ישן – צריך לעדכן אותו (ניהול מיילים ← הקוד המעודכן) כדי שישמור בדרייב');
+    if (!/^ok-v[345]$/.test(txt)) throw new Error('הסקריפט של Gmail ישן – המייל יצא בלי הקובץ. צריך לעדכן אותו (ניהול מיילים ← הקוד המעודכן)');
+    const acct = getSetting('gas_account') || 'החשבון המחובר';
+    setSetting('backup_offsite_note', I.gasNote() === 'fallback' && body.drive ? `החשבון ${acct} לא מצליח להיכנס לתיקייה שבקישור, לכן הגיבוי נשמר בתיקייה "${DRIVE_FOLDER}" בדרייב של ${acct}. כדי שיישמר בתיקייה שלך – לשתף אותה עם ${acct} כ"עורך".` : '');
     setSetting('backup_offsite_last', t); setSetting('backup_offsite_error', ''); setSetting('backup_offsite_size', size);
     return { ok: true, size, to: to ? 'email' : '', drive: !!body.drive };
   } catch (e) {

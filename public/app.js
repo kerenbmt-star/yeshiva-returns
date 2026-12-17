@@ -81,6 +81,8 @@ function applyDesign(p) {
   document.body.classList.toggle('dense', dense);
   // צבעי הדוחות: צבעוני / רגוע (צבע אחד) / שחור-לבן, וצבע ראשי לדוחות
   if (p.repStyle !== undefined) document.body.dataset.rep = p.repStyle || 'color';
+  // צבעי התגיות של סוגי התיקים (ישיבה / ת"ת…): צבעוני / עדין / צבע אחד / אפור
+  if (p.typeColors !== undefined) document.body.dataset.tcol = p.typeColors || 'color';
   if (p.repColor !== undefined) { if (p.repColor) h.style.setProperty('--rep-c', p.repColor); else h.style.removeProperty('--rep-c'); }
 }
 // מתג "רגיל / צפוף" לטבלאות – נשמר בדפדפן של כל עובד
@@ -1262,6 +1264,7 @@ async function renderSettings() {
         ${sel('ui_zoom', 'גודל התצוגה (כתב וכפתורים)', [['', 'רגיל (100%)'], ['90', 'קטן (90%)'], ['110', 'גדול (110%)'], ['120', 'גדול מאוד (120%)']])}
         ${sel('ui_icons', 'אייקונים בתפריטים', [['1', 'אייקונים אחידים'], ['0', 'בלי אייקונים']])}
         ${sel('ui_anim', 'אנימציות (חלונות נפתחים בהחלקה, "וי" בשמירה)', [['1', 'פעילות'], ['0', 'כבויות']])}
+        ${sel('type_colors', 'צבעי סוגי התיקים (ישיבה, ת"ת…) ברשימה ובתיק', [['', 'צבעוני – צבע אחר לכל סוג'], ['soft', 'עדין – רקע אחיד, רק נקודה קטנה בצבע'], ['one', 'צבע אחד – כל הסוגים בצבע התוכנה'], ['gray', 'אפור – בלי צבעים בכלל']])}
         ${sel('rep_style', 'צבעי הדוחות (PDF והדפסה)', [['', 'צבעוני – ירוק/כחול/אדום לכל מצב'], ['calm', 'רגוע – צבע אחד בלבד, מאופק'], ['bw', 'שחור-לבן – נקי, טוב להדפסה']])}
         ${sel('rep_color', 'הצבע הראשי של הדוחות', [['', 'כמו צבע התוכנה'], ['#0b3b8c', 'כחול'], ['#1e293b', 'כחול-אפור כהה'], ['#14532d', 'ירוק כהה'], ['#7f1d1d', 'בורדו'], ['#78350f', 'חום'], ['#374151', 'אפור'], ['#111111', 'שחור']])}
       </div>
@@ -1486,7 +1489,7 @@ async function renderSettings() {
   // צבע ותאריך עברי – מתעדכנים מיד, עוד לפני השמירה
   const acc = form.querySelector('[name=accent_color]'); if (acc) acc.onchange = () => applyAccent(acc.value);
   // תצוגה חיה של העיצוב לפני שמירה
-  ['ui_theme', 'ui_zoom', 'ui_icons', 'ui_anim', 'rep_style', 'rep_color'].forEach((n) => { const el = form.querySelector(`[name=${n}]`); if (el) el.onchange = () => applyDesign({ theme: form.querySelector('[name=ui_theme]').value, zoom: form.querySelector('[name=ui_zoom]').value, anim: form.querySelector('[name=ui_anim]').value !== '0', repStyle: form.querySelector('[name=rep_style]').value, repColor: form.querySelector('[name=rep_color]').value }); });
+  ['ui_theme', 'ui_zoom', 'ui_icons', 'ui_anim', 'rep_style', 'rep_color', 'type_colors'].forEach((n) => { const el = form.querySelector(`[name=${n}]`); if (el) el.onchange = () => applyDesign({ theme: form.querySelector('[name=ui_theme]').value, zoom: form.querySelector('[name=ui_zoom]').value, anim: form.querySelector('[name=ui_anim]').value !== '0', repStyle: form.querySelector('[name=rep_style]').value, repColor: form.querySelector('[name=rep_color]').value, typeColors: form.querySelector('[name=type_colors]').value }); });
   const refreshPrefs = async () => { try { const r = await api('GET', '/api/me'); state.prefs = r.prefs || {}; applyAccent(state.prefs.accent); applyDesign(state.prefs); } catch (_) { /* */ } };
   document.getElementById('sf').onsubmit = async (e) => { e.preventDefault(); try { await save(); await refreshPrefs(); toast('ההגדרות נשמרו'); renderSettings(); } catch (err) { toast(err.message, true); } };
   { const st = document.getElementById('pushState');
@@ -1628,32 +1631,37 @@ async function renderMailManager() {
   const design = (k) => S[k] || '';
   const styleCard = (v, l, desc) => `<label class="mm-style"><input type="radio" name="mm_style" data-k="mail_style" value="${v}" ${design('mail_style') === v ? 'checked' : ''}><span><b>${l}</b><small>${desc}</small></span></label>`;
   const script = `function doPost(e) {
-  try { return handle(e); } catch (err) { return ContentService.createTextOutput('err: ' + err.message); }
+  try { return handle(e); } catch (err) { return out('err: ' + err.message); }
 }
+// מחזיר למערכת גם את החשבון שהסקריפט רץ בו – כדי לדעת לאיזה דרייב הגיבוי נכנס
+function me() { try { return Session.getEffectiveUser().getEmail(); } catch (x) { return ''; } }
+function out(t) { return ContentService.createTextOutput(t + '|' + me()); }
 // להרצה פעם אחת מהעורך (▶ הפעלה) – מאשר לסקריפט גישה למייל ולדרייב
-function authorize() { DriveApp.getRootFolder(); MailApp.getRemainingDailyQuota(); }
+function authorize() { DriveApp.getRootFolder(); MailApp.getRemainingDailyQuota(); Logger.log(me()); }
 function handle(e) {
   var d = JSON.parse(e.postData.contents);
-  if (d.secret !== '${d.gasSecret}') return ContentService.createTextOutput('bad secret');
+  if (d.secret !== '${d.gasSecret}') return out('bad secret');
   var o = { to: d.to, subject: d.subject, body: d.body, name: d.name || '' };
   if (d.html) o.htmlBody = d.html;
   var files = (d.attachments || []).map(function (a) {
     return Utilities.newBlob(Utilities.base64Decode(a.data), a.type, a.name);
   });
+  var note = '';
   if (d.drive) {
-    var f;
-    if (d.drive.id) f = DriveApp.getFolderById(d.drive.id);
-    else { var it = DriveApp.getFoldersByName(d.drive.folder); f = it.hasNext() ? it.next() : DriveApp.createFolder(d.drive.folder); }
+    var f = null;
+    // אם אין גישה לתיקייה שבקישור – שומרים בתיקייה הקבועה, ומדווחים למערכת
+    if (d.drive.id) { try { f = DriveApp.getFolderById(d.drive.id); f.getName(); } catch (x) { f = null; note = 'fallback'; } }
+    if (!f) { var it = DriveApp.getFoldersByName(d.drive.folder); f = it.hasNext() ? it.next() : DriveApp.createFolder(d.drive.folder); }
     files.forEach(function (b) { f.createFile(b); });
     var all = [], fi = f.getFiles();
     while (fi.hasNext()) all.push(fi.next());
     all.sort(function (a, b) { return b.getDateCreated() - a.getDateCreated(); });
     all.slice(d.drive.keep || 30).forEach(function (x) { x.setTrashed(true); });
-    if (!d.to) return ContentService.createTextOutput('ok-v4');
+    if (!d.to) return out('ok-v5|' + note);
   }
   if (files.length) o.attachments = files;
   MailApp.sendEmail(o);
-  return ContentService.createTextOutput('ok-v4');
+  return out('ok-v5|' + note);
 }`;
   const STAT = { sent: ['נשלח', 'pill-ok'], failed: ['נכשל', 'pill-off'], draft: ['ממתין', 'pill-mid'], queued: ['ממתין', 'pill-mid'], muted: ['הושתק – לא נשלח', 'pill-off'] };
   const KINDN = { voicemail: 'הודעה קולית', morning: 'סיכום בוקר', nudge: 'תזכורת צהריים', urgent: 'מועד שיחה', stale: 'לא טופל', new_case: 'תיקים חדשים', callback: 'עבר למשרד', dashboard: 'דשבורד יומי', weekly: 'סיכום שבועי', escalation: 'איחור', worker_alert: 'עובד שלא טיפל', failures: 'תקלות', contact_return: 'לאדם: תיק חדש', contact_reminder: 'לאדם: תזכורת', contact_expiry: 'לאדם: תוקף' };
@@ -1671,7 +1679,7 @@ function handle(e) {
            <span class="nowrap"><input type="number" id="muteN" min="1" max="999" placeholder="מספר" style="width:70px"> <select id="muteU" style="width:auto"><option value="1">שעות</option><option value="24">ימים</option></select> <button type="button" class="btn sm" data-mute="custom">השתק</button></span>`}</div>
       ${testOn ? `<div class="notice warn" style="margin-top:10px"><b>מצב בדיקה פעיל:</b> כל המיילים מגיעים רק אל ${esc(d.adminEmail || 'המנהל')}, ובנושא כתוב למי היו אמורים להגיע. כשהכל נראה טוב – לכבות למטה ב"הגדרות כלליות".</div>` : ''}
       ${d.usersNoEmail.length ? `<p class="small muted" style="margin:8px 0 0">בלי כתובת מייל (לא יקבלו מיילים): ${d.usersNoEmail.map(esc).join(', ')} – אפשר להוסיף במסך <a href="#/users">עובדים</a>.</p>` : ''}
-      ${d.gasV4 !== '1' ? `<div class="notice warn" style="margin-top:10px"><b>צעד אחד אחרון (דקה, פעם אחת):</b> כדי שהמיילים יגיעו <b>מעוצבים ועם קבצים מצורפים</b> (הקלטה, Excel, גיבוי) ושהגיבוי יישמר גם בגוגל דרייב, צריך להחליף את הקוד ב-script.google.com בקוד החדש – ההוראות בכרטיס "חיבור Gmail" למטה. עד אז המיילים נשלחים כטקסט פשוט, בלי קובץ.</div>` : ''}
+      ${d.gasV5 !== '1' ? `<div class="notice warn" style="margin-top:10px"><b>צעד אחד אחרון (דקה, פעם אחת):</b> כדי שהמיילים יגיעו <b>מעוצבים ועם קבצים מצורפים</b> (הקלטה, Excel, גיבוי) ושהגיבוי יישמר גם בגוגל דרייב, צריך להחליף את הקוד ב-script.google.com בקוד החדש – ההוראות בכרטיס "חיבור Gmail" למטה. עד אז המיילים נשלחים כטקסט פשוט, בלי קובץ.</div>` : ''}
     </div>
     <div class="card"><h2>מי מקבל ומתי</h2>
       <p class="small muted">כל שורה – סוג מייל. מדליקים/מכבים במתג, ומשנים מספרים ישר בתוך המשפט. בשבת ובחג לא נשלח כלום (המיילים יוצאים אחרי).</p>
@@ -1727,7 +1735,7 @@ function handle(e) {
     <div class="card"><h2>🔌 חיבור Gmail <span class="badge ${st ? 'pill-ok' : 'pill-off'}">${st ? 'פעיל' : 'לא מחובר'}</span></h2>
       <div class="row"><input type="email" id="mmTest" value="${esc(d.adminEmail || '')}" placeholder="כתובת לבדיקה" style="width:260px"><button type="button" class="btn" id="mmTestBtn">שליחת מייל בדיקה</button>
         ${st ? '<button type="button" class="btn danger" id="mmOff">כיבוי כל המיילים</button>' : ''}</div>
-      <details ${st && d.gasV4 === '1' ? '' : 'open'} style="margin-top:10px"><summary class="small"><b>הוראות התקנה / עדכון הקוד</b>${st ? ' (כבר מחובר ✓)' : ''}</summary>
+      <details ${st && d.gasV5 === '1' ? '' : 'open'} style="margin-top:10px"><summary class="small"><b>הוראות התקנה / עדכון הקוד</b>${st ? ' (כבר מחובר ✓)' : ''}</summary>
         ${st ? `<div class="notice info small" style="margin:8px 0"><b>עדכון הקוד (פעם אחת, דקה):</b> נכנסים לפרויקט ב-<a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> ← מוחקים את הקוד ומדביקים את הקוד החדש למטה ← 💾 ← למעלה בוחרים את הפונקציה <b>authorize</b> ולוחצים <b>▶ הפעלה (Run)</b> ומאשרים את הגישה (פעם אחת) ← <b>פריסה (Deploy) ← ניהול פריסות (Manage deployments)</b> ← ✏️ ← בגרסה (Version) בוחרים <b>גרסה חדשה (New version)</b> ← <b>פריסה</b>. הכתובת נשארת אותה כתובת.</div>` : ''}
         <ol class="small" style="line-height:1.9">
           <li>נכנסים ל-<a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> עם חשבון ה-Gmail שממנו שולחים. נפתח פרויקט חדש.</li>
@@ -2650,6 +2658,8 @@ async function renderHealth() {
       <div class="field"><label>התיקייה בדרייב (מדביקים את הקישור של התיקייה שפתחת)</label><input type="text" name="backup_drive_folder" value="${esc(S.backup_drive_folder || '')}" placeholder="https://drive.google.com/drive/folders/..." dir="ltr">
         <div class="small ${S.backup_drive_folder && !d.folderId ? 'overdue' : 'muted'}">${S.backup_drive_folder ? (d.folderId ? '✓ התיקייה זוהתה' : 'הקישור לא נראה כמו קישור לתיקייה – פותחים את התיקייה בדרייב ומעתיקים את הכתובת מלמעלה') : 'אם משאירים ריק – נוצרת לבד תיקייה בשם "' + esc(d.folder) + '"'}</div></div>
       <p class="small muted">בדרייב – נשמר בחשבון של ה-Gmail שמחובר (התיקייה צריכה להיות של אותו חשבון או משותפת איתו בעריכה), ונשמרים ${esc(S.backup_keep || '30')} הגיבויים האחרונים. לדרייב ולקובץ המצורף צריך את הקוד המעודכן של Gmail (✉️ ניהול מיילים).</p>
+      ${d.account ? `<div class="notice info small">☁️ הגיבוי נכנס לדרייב של החשבון: <b dir="ltr">${esc(d.account)}</b>. התיקייה שבקישור צריכה להיות של החשבון הזה, או משותפת איתו כ"עורך".</div>` : ''}
+      ${d.offsite.note ? `<div class="notice warn small">${esc(d.offsite.note)}</div>` : ''}
       <p class="small">${d.offsite.last ? `✓ נשלח לאחרונה: <b>${fdate(d.offsite.last)}</b>` : 'עוד לא נשלח גיבוי מחוץ לשרת.'}${d.offsite.error ? ` <span class="overdue">· ${esc(d.offsite.error)}</span>` : ''}</p>
       <h3 style="margin-top:14px">🩺 הגדרות הבדיקה</h3>
       <div class="grid3">

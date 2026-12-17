@@ -23,6 +23,19 @@ function transporter() {
 
 // שליחה בפועל: Brevo (ממשק HTTP – עובד גם בשרתים שחוסמים SMTP) או SMTP רגיל
 // תשובת שגיאה של גוגל (דף HTML) → הודעה ברורה בעברית עם מה לעשות
+// תשובת הסקריפט (גרסה 5): "ok-v5|הערה|חשבון" – שומרים את החשבון שהסקריפט רץ בו ומחזירים רק את הקוד
+let lastGasNote = '';
+function gasReply(raw) {
+  const txt = String(raw || '').trim();
+  if (/<html|<!doctype/i.test(txt)) return txt;
+  const parts = txt.split('|');
+  if (parts.length < 2) { lastGasNote = ''; return txt; }
+  const acct = parts.pop().trim();
+  if (/@/.test(acct)) setSetting('gas_account', acct);
+  lastGasNote = parts.length > 1 ? parts.slice(1).join('|').trim() : '';
+  return parts[0].trim();
+}
+const gasNote = () => lastGasNote;
 function gasError(status, t) {
   let msg = String(t || '');
   if (/^err:/.test(msg)) msg = msg.slice(4).trim();
@@ -31,7 +44,7 @@ function gasError(status, t) {
     const m = txt.match(/(Exception:[^]*?|Error:[^]*?|Authorization[^]*?|You do not have permission[^]*?|שגיאה[^]*?)(\(line \d+[^)]*\)|$)/i);
     msg = (m ? m[1] : txt).trim().slice(0, 220) || 'דף שגיאה של גוגל';
   }
-  if (/no item with the given id|could not be found|access denied/i.test(msg)) return 'גוגל לא נותן לסקריפט להיכנס לתיקייה שבקישור. התיקייה צריכה להיות בחשבון ה-Gmail שמחובר למערכת (זה שהתקין את הסקריפט), או משותפת איתו כ"עורך". פתרון קל: למחוק את הקישור ולשמור – המערכת תיצור לבד תיקייה בשם "גיבויים – מערכת החזרות" בדרייב של החשבון המחובר.';
+  if (/no item with the given id|could not be found|access denied/i.test(msg)) return 'גוגל לא נותן לסקריפט להיכנס לתיקייה שבקישור. התיקייה צריכה להיות בחשבון ה-Gmail שמחובר למערכת' + (getSetting('gas_account') ? ` (${getSetting('gas_account')})` : ' (זה שהתקין את הסקריפט)') + ', או משותפת איתו כ"עורך". פתרון קל: למחוק את הקישור ולשמור – המערכת תיצור לבד תיקייה בשם "גיבויים – מערכת החזרות" בדרייב של החשבון המחובר.';
   if (/script function not found/i.test(msg)) return 'הקוד בסקריפט לא שלם – צריך להדביק את כל הקוד המעודכן מ"ניהול מיילים" ואז: פריסה ← ניהול פריסות ← ✏️ ← גרסה חדשה ← פריסה.';
   if (/permission|authoriz|הרשאה|auth\/drive|scopes?/i.test(msg)) return 'צריך לאשר לסקריפט גישה לדרייב (פעם אחת): ב-script.google.com בוחרים למעלה את הפונקציה authorize ← ▶ הפעלה (Run) ← מאשרים. אחר כך: פריסה ← ניהול פריסות ← ✏️ ← גרסה חדשה ← פריסה. (גוגל: ' + msg.slice(0, 120) + ')';
   if (/^bad secret/.test(msg)) return 'הסקריפט לא מזהה את המערכת – צריך להדביק שוב את הקוד המעודכן מ"ניהול מיילים" (הקוד כולל קוד סודי).';
@@ -58,12 +71,13 @@ async function sendMail(to, subject, text, { kind = null, attachPath = null } = 
   if (provider === 'gas') {
     const r = await fetch(getSetting('gas_url'), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow',
       body: JSON.stringify({ secret: getSetting('gas_secret'), to, subject, body: text, html, name, attachments }) });
-    const t = (await r.text()).trim();
+    const t = gasReply(await r.text());
     if (!r.ok || !/^ok/.test(t)) throw new Error(`Gmail (Apps Script): ${gasError(r.status, t)}`);
     // סקריפט ישן עונה "ok" (שולח בלי עיצוב); סקריפט מעודכן עונה "ok-html"
-    if (html) setSetting('gas_html', /^ok-(html|v3|v4)/.test(t) ? '1' : '0');
-    setSetting('gas_v3', /^ok-v[34]$/.test(t) ? '1' : '0');
-    setSetting('gas_v4', t === 'ok-v4' ? '1' : '0');
+    if (html) setSetting('gas_html', /^ok-(html|v3|v4|v5)/.test(t) ? '1' : '0');
+    setSetting('gas_v3', /^ok-v[345]$/.test(t) ? '1' : '0');
+    setSetting('gas_v4', /^ok-v[45]$/.test(t) ? '1' : '0');
+    setSetting('gas_v5', t === 'ok-v5' ? '1' : '0');
     return;
   }
   if (provider === 'brevo') {
@@ -326,4 +340,4 @@ function markUnanswered() {
   db.prepare("UPDATE voice_calls SET status='failed', error='השליחה לא הושלמה', updated_at=? WHERE status='sending' AND julianday('now','localtime') - julianday(updated_at) > 0.006").run(now());
 }
 
-module.exports = { gasError, retryUnanswered, inSendWindow, outboundText, menuText, processYemot, markUnanswered, emailStatus, testEmail, sendMail, queueEmail, flushOutbox, phoneStatus, queueCall, processCallQueue, voiceText };
+module.exports = { gasReply, gasNote, gasError, retryUnanswered, inSendWindow, outboundText, menuText, processYemot, markUnanswered, emailStatus, testEmail, sendMail, queueEmail, flushOutbox, phoneStatus, queueCall, processCallQueue, voiceText };

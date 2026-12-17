@@ -573,3 +573,11 @@ body[data-rep="bw"] .report .rep-table tbody tr:nth-child(even) { background: #f
 .chip-menu button[data-a="voice"] { font-weight: 700; color: var(--primary); }
 .chip-menu .cm-note { font-size: 12px; color: var(--muted); padding: 6px 10px; }
 .ptable td.pname strong { white-space: nowrap; }
+
+/* הגדרה: צבעי סוגי התיקים */
+body[data-tcol="one"] [style*="--tc"] { --tc: var(--primary) !important; }
+body[data-tcol="gray"] [style*="--tc"] { --tc: #64748b !important; }
+body[data-tcol="soft"] .tchip2, body[data-tcol="soft"] .tchip { background: var(--surface-2); border-color: var(--border); }
+body[data-tcol="soft"] .tchip.on { border-color: var(--text); box-shadow: none; }
+body[data-tcol="soft"] .ev-multi .evg-h td { background: var(--surface-2); }
+body[data-tcol="soft"] .evg-hd b, body[data-tcol="soft"] .evg-cur { color: var(--text); }
