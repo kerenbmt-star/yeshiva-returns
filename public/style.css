@@ -601,3 +601,4 @@ th.sortable.sorted { color: var(--primary); }
 th.sortable.sorted .sarr { opacity: 1; }
 .sort-note { font-size: 13px; color: var(--muted); padding: 6px 10px; }
 .linkbtn { border: 0; background: none; color: var(--primary); cursor: pointer; text-decoration: underline; font: inherit; padding: 0; }
+.sc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 16px; margin: 6px 0; }

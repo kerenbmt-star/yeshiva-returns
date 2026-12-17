@@ -535,9 +535,19 @@ async function loadTable() {
   document.getElementById('selAll').onchange = (e) => { el.querySelectorAll('.sel').forEach((c) => { c.checked = e.target.checked; c.checked ? state.selected.add(+c.value) : state.selected.delete(+c.value); }); renderBulk(); };
   renderBulk();
 }
+document.addEventListener('change', (e) => {
+  if (!e.target.classList || !e.target.classList.contains('sc-col')) return;
+  const box = e.target.closest('.card'); const h = box.querySelector('[name=sort_columns]');
+  h.value = [...box.querySelectorAll('.sc-col:checked')].map((c) => c.value).join(',') || 'none';
+  h.dispatchEvent(new Event('change', { bubbles: true }));
+  if (state.me && state.me.prefs) state.me.prefs.sortCols = h.value || 'none';
+});
 // ---------- מיון בלחיצה על כותרת עמודה (נשמר לכל עובד בדפדפן) ----------
-function tSort() { try { return JSON.parse(localStorage.getItem('caseSort') || 'null') || { key: '', dir: 1 }; } catch (_) { return { key: '', dir: 1 }; } }
+const SORT_DEFAULT_COLS = 'name,amt,next';
+const sortCols = () => String((state.me && state.me.prefs && state.me.prefs.sortCols) || SORT_DEFAULT_COLS).split(',').filter((x) => x && x !== 'none');
+function tSort() { let v; try { v = JSON.parse(localStorage.getItem('caseSort') || 'null'); } catch (_) { v = null; } return v && v.key && sortCols().includes(v.key) ? v : { key: '', dir: 1 }; }
 function sortTh(key, label, cls = '') {
+  if (!sortCols().includes(key)) return `<th class="${cls}">${label}</th>`;
   const s = tSort(), on = s.key === key;
   return `<th class="sortable ${on ? 'sorted' : ''} ${cls}" data-sort="${key}" title="לחיצה – מיון לפי ${label.replace(/<[^>]+>/g, '')}">${label}<span class="sarr">${on ? (s.dir > 0 ? '▲' : '▼') : '⇅'}</span></th>`;
 }
@@ -555,7 +565,7 @@ function bindSort(el) {
   const r = el.querySelector('#sortReset'); if (r) r.onclick = () => { try { localStorage.removeItem('caseSort'); } catch (_) { /* */ } loadTable(); };
 }
 const STATUS_ORDER = { new: 0, in_progress: 1, waiting: 2, resolved: 3, unresolvable: 4 };
-const SORT_LABEL = { name: 'שם (א׳–ב׳)', ext: 'מזהה', amt: 'סכום', type: 'סוג', reason: 'סיבת החזרה', status: 'סטטוס', who: 'מטפל', last: 'טיפול אחרון', next: 'מעקב הבא', voice: 'הודעה קולית' };
+const SORT_LABEL = { name: 'שם', ext: 'מזהה', amt: 'סכום', type: 'סוג', reason: 'סיבת החזרה', status: 'סטטוס', who: 'מטפל', last: 'טיפול אחרון', next: 'מעקב הבא', voice: 'הודעה קולית' };
 function applySort(list, get) {
   const s = tSort(); if (!s.key || !get[s.key]) return list;
   const g = get[s.key];
@@ -569,7 +579,8 @@ function applySort(list, get) {
 }
 function sortNote() {
   const s = tSort(); if (!s.key) return '';
-  return `<div class="sort-note">ממוין לפי <b>${SORT_LABEL[s.key] || ''}</b> ${s.dir > 0 ? (s.key === 'amt' ? '(מהקטן לגדול)' : '(עולה)') : (s.key === 'amt' ? '(מהגדול לקטן)' : '(יורד)')} · <button type="button" class="linkbtn" id="sortReset">חזרה לסדר הרגיל (לפי דחיפות)</button></div>`;
+  const W = { name: ['א׳ עד ת׳', 'ת׳ עד א׳'], amt: ['מהקטן לגדול', 'מהגדול לקטן'], next: ['מהקרוב לרחוק', 'מהרחוק לקרוב'], last: ['מהישן לחדש', 'מהחדש לישן'] }[s.key] || ['עולה', 'יורד'];
+  return `<div class="sort-note">ממוין לפי <b>${SORT_LABEL[s.key] || ''}</b> (${s.dir > 0 ? W[0] : W[1]}) · <button type="button" class="linkbtn" id="sortReset">חזרה לסדר הרגיל (לפי דחיפות)</button></div>`;
 }
 // ---------- מסך התיקים "לפי אדם": שורה אחת לכל אדם, ותגית צבעונית לכל סוג ----------
 const TYPE_COLORS = ['#2563eb', '#7c3aed', '#0d9488', '#d97706', '#db2777', '#4b5563'];
@@ -1322,6 +1333,11 @@ async function renderSettings() {
       <div class="row">${['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'].map((n, i) => `<label class="check"><input type="checkbox" data-wd="${i}" ${String(s.work_days || '0,1,2,3,4').split(',').includes(String(i)) ? 'checked' : ''}> ${n}</label>`).join('')}</div>
       ${inp('friday_stop_hour', 'ביום שישי – לא לשלוח תזכורות לעובדים אחרי השעה', 'number', 'min="0" max="24" placeholder="12"')}
     </div>
+    ${(() => { const cur = String(s.sort_columns || SORT_DEFAULT_COLS).split(','); return `<div class="card"><h2>🗂️ טיפול בתיקים – מיון ברשימת התיקים</h2>
+      <p class="small muted">בכל עמודה שמסומנת כאן אפשר ללחוץ על הכותרת שלה במסך התיקים כדי לסדר לפיה:<br>לחיצה ראשונה – מסדרת · לחיצה שנייה – הופכת את הסדר · לחיצה שלישית – חוזר לסדר הרגיל (קודם החדשים והדחופים).</p>
+      <div class="sc-grid"><label class="check"><input type="checkbox" class="sc-col" value="name" ${cur.includes('name') ? 'checked' : ''}> <b>שם מלא</b> <span class="muted small">(א׳–ב׳)</span></label><label class="check"><input type="checkbox" class="sc-col" value="amt" ${cur.includes('amt') ? 'checked' : ''}> <b>סכום פתוח</b> <span class="muted small">(מהגדול לקטן)</span></label><label class="check"><input type="checkbox" class="sc-col" value="next" ${cur.includes('next') ? 'checked' : ''}> <b>מעקב הבא</b> <span class="muted small">(מהקרוב לרחוק)</span></label><label class="check"><input type="checkbox" class="sc-col" value="ext" ${cur.includes('ext') ? 'checked' : ''}> <b>מזהה איש קשר</b></label><label class="check"><input type="checkbox" class="sc-col" value="type" ${cur.includes('type') ? 'checked' : ''}> <b>סוג</b></label><label class="check"><input type="checkbox" class="sc-col" value="reason" ${cur.includes('reason') ? 'checked' : ''}> <b>סיבת החזרה</b></label><label class="check"><input type="checkbox" class="sc-col" value="status" ${cur.includes('status') ? 'checked' : ''}> <b>סטטוס טיפול</b> <span class="muted small">(בתצוגה "לפי תיק")</span></label><label class="check"><input type="checkbox" class="sc-col" value="voice" ${cur.includes('voice') ? 'checked' : ''}> <b>הודעה קולית</b></label><label class="check"><input type="checkbox" class="sc-col" value="who" ${cur.includes('who') ? 'checked' : ''}> <b>מטפל אחראי</b></label><label class="check"><input type="checkbox" class="sc-col" value="last" ${cur.includes('last') ? 'checked' : ''}> <b>טיפול אחרון</b> <span class="muted small">(מהחדש לישן)</span></label></div>
+      <input type="hidden" name="sort_columns" value="${esc(cur.join(','))}">
+    </div>`; })()}
     <div class="card"><h2>🗂️ טיפול בתיקים – מועדי מעקב אוטומטיים</h2>
       <p class="small muted">כשמתעדים שיחה ("תיעוד שיחה"), המערכת קובעת לבד את מועד המעקב הבא לפי ההגדרות כאן. הכל בימי עבודה.</p>
       <div class="grid3">
