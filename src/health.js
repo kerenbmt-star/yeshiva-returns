@@ -12,6 +12,8 @@ const ownerEmail = () => {
   const a = db.prepare("SELECT email FROM users WHERE role = 'admin' AND active = 1 AND email IS NOT NULL AND email <> '' ORDER BY id LIMIT 1").get();
   return a ? a.email : '';
 };
+// תיקייה שפתחו בדרייב: מדביקים את הקישור שלה (או רק את המזהה)
+const driveFolderId = () => { const v = String(getSetting('backup_drive_folder') || '').trim(); const m = v.match(/folders\/([\w-]{10,})/) || v.match(/[?&]id=([\w-]{10,})/) || v.match(/^([\w-]{20,})$/); return m ? m[1] : ''; };
 const mode = () => getSetting('backup_offsite') || 'email'; // off | email | drive | both
 
 // ---------- גיבוי מחוץ לשרת ----------
@@ -39,7 +41,7 @@ async function offsiteBackup({ force = false } = {}) {
       body: `מצורף גיבוי מלא של המערכת מ-${t} (${size}).\nכדאי לשמור את המיילים האלה – אפשר לשחזר מהם הכל אם יקרה משהו לשרת.\n(הקובץ פתוח רק עם המערכת.)`,
       name: getSetting('email_from_name') || '',
       attachments: [{ name: `returns-${t}.db.gz`, type: 'application/gzip', data: gz.toString('base64') }],
-      ...(m === 'drive' || m === 'both' ? { drive: { folder: DRIVE_FOLDER, keep: Math.max(3, parseInt(getSetting('backup_keep') || '30', 10) || 30) } } : {}),
+      ...(m === 'drive' || m === 'both' ? { drive: { folder: DRIVE_FOLDER, id: driveFolderId(), keep: Math.max(3, parseInt(getSetting('backup_keep') || '30', 10) || 30) } } : {}),
     };
     const r = await fetch(getSetting('gas_url'), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', body: JSON.stringify(body) });
     const txt = (await r.text()).trim();
@@ -145,4 +147,4 @@ async function daily() {
 
 const last = () => { try { return JSON.parse(getSetting('health_last') || 'null'); } catch (_) { return null; } };
 
-module.exports = { offsiteBackup, check, daily, last, DRIVE_FOLDER, ownerEmail };
+module.exports = { driveFolderId, offsiteBackup, check, daily, last, DRIVE_FOLDER, ownerEmail };

@@ -77,7 +77,17 @@ function fill(tpl, vars) {
 const toParts = (text) => String(text || '').split(/\s*(⏸)\s*/).flatMap((chunk) => (chunk === '⏸' ? ['⏸'] : chunk.split(/(?<=[.!?])\s+/))).map((x) => x.trim()).filter(Boolean);
 
 // ---------- איסוף ההוראות הפתוחות של אדם ----------
+// "הודעה על כל מה שפתוח אצל האדם": תיקים שעובד כבר מטפל בהם ("בטיפול") לא נכנסים להודעה – אלא אם הם התיק שבחרו לשלוח עליו,
+// או שכל התיקים הפתוחים של האדם בטיפול. אפשר לכבות בהגדרות (📞 טלפון ושיחות ← שליחה חכמה).
+function unifiedCaseIds(contactId, selected = [], scopeSql = '1=1', scopeParams = []) {
+  const open = db.prepare(`SELECT c.id, c.status FROM cases c WHERE c.contact_id = ? AND c.status IN ('new','in_progress','waiting') AND ${scopeSql} ORDER BY c.id`).all(contactId, ...scopeParams);
+  if (getSetting('unify_skip_in_progress') === '0') return open.map((c) => c.id);
+  const sel = new Set((selected || []).map(Number));
+  const keep = open.filter((c) => sel.has(c.id) || c.status !== 'in_progress');
+  return (keep.length ? keep : open).map((c) => c.id);
+}
 function openEvents(contactId, { caseIds = null, eventIds = null, scopeSql = '1=1', scopeParams = [] } = {}) {
+  if (!(caseIds && caseIds.length) && !(eventIds && eventIds.length)) caseIds = unifiedCaseIds(contactId, [], scopeSql, scopeParams);
   let sql = `SELECT e.*, c.source_id case_source, c.assigned_user_id, s.kind source_kind FROM return_events e JOIN cases c ON c.id = e.case_id LEFT JOIN sources s ON s.id = c.source_id
     WHERE c.contact_id = ? AND e.status = 'open' AND c.status IN ('new','in_progress','waiting') AND ${scopeSql}`;
   const params = [contactId, ...scopeParams];
@@ -384,4 +394,4 @@ function warmupSamples(name) {
   if (pm) { add('תוקף אמצעי תשלום', [ev(pm, { amount: 0, expiry: '12/26' })]); add('אין אמצעי תשלום', [ev(pm, { amount: 0 })]); }
   return out;
 }
-module.exports = { applyRules, expandAbbr, abbrList, ABBR_DEFAULTS, cacheSegments, warmupSamples, routingTarget, DEFAULTS, SOURCE_DEFAULTS, setting, sourceConfig, buildMessage, buildMenu, mainMenu, queueMessage, queueManual, openEvents, fill, toParts, phoneOf };
+module.exports = { unifiedCaseIds, applyRules, expandAbbr, abbrList, ABBR_DEFAULTS, cacheSegments, warmupSamples, routingTarget, DEFAULTS, SOURCE_DEFAULTS, setting, sourceConfig, buildMessage, buildMenu, mainMenu, queueMessage, queueManual, openEvents, fill, toParts, phoneOf };

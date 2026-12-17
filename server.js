@@ -356,7 +356,15 @@ app.get('/api/cases/:id', (req, res) => {
   const otherCases = db.prepare(`SELECT id, status, created_at, resolved_at, (SELECT COALESCE(SUM(amount),0) FROM return_events e WHERE e.case_id = cases.id) total
     FROM cases WHERE contact_id = ? AND id <> ? ORDER BY id DESC`).all(c.contact_id, c.id);
   const calls = db.prepare('SELECT * FROM voice_calls WHERE case_id = ? ORDER BY id DESC').all(c.id);
-  res.json({ case: c, contact, events, actions, assignments, otherCases, calls });
+  // כל התיקים של אותו אדם (שהמשתמש רשאי לראות) – מוצגים במסך אחד, כל סוג בנפרד
+  const sc = scope(req.user);
+  const sibs = db.prepare(`${CASE_LIST_SQL} WHERE c.contact_id = ? AND ${sc.sql} ORDER BY CASE WHEN c.status IN ('resolved','unresolvable') THEN 1 ELSE 0 END, c.id`).all(c.contact_id, ...sc.params);
+  const evStmt = db.prepare('SELECT e.*, i.filename, i.period_label FROM return_events e LEFT JOIN imports i ON i.id = e.import_id WHERE e.case_id = ? ORDER BY e.charge_date, e.id');
+  const groups = sibs.map((k) => ({ case: k, events: k.id === c.id ? events : evStmt.all(k.id) }));
+  const ids = sibs.map((k) => k.id);
+  const allActions = ids.length > 1 ? db.prepare(`SELECT a.*, u.full_name user_name, s.name source_name FROM actions a LEFT JOIN users u ON u.id = a.user_id JOIN cases k ON k.id = a.case_id LEFT JOIN sources s ON s.id = k.source_id
+    WHERE a.case_id IN (${ids.map(() => '?').join(',')}) ORDER BY a.created_at DESC, a.id DESC LIMIT 500`).all(...ids) : actions;
+  res.json({ case: c, contact, events, actions: allActions, assignments, otherCases, calls, groups });
 });
 
 const ACTION_TYPES = { note: 'הערה', call: 'שיחת טלפון', call_no_answer: 'ניסיון שיחה – אין מענה', email: 'מייל', sms: 'הודעה', meeting: 'פגישה', payment_promise: 'התחייבות לתשלום', payment: 'תשלום התקבל' };
@@ -554,18 +562,19 @@ app.put('/api/contacts/:id', P('edit_contacts'), (req, res) => {
 
 // שיחה אוטומטית – נכנסת לתור; מתבצעת רק אם חובר ספק
 // במצב "הודעה מאוחדת": כל התיקים הפתוחים של האדם שהשולח רשאי לראות; אחרת – רק התיקים שנבחרו
-function allowedOpenCases(user, contactId, selected) {
-  if ((getSetting('send_mode') || 'unified') !== 'unified') return selected;
+// onlySelected – "רק על התיקים שבחרתי" (למשל רק חזרות ישיבה, בלי שכ"ל ת"ת)
+function allowedOpenCases(user, contactId, selected, onlySelected = false) {
+  if (onlySelected || (getSetting('send_mode') || 'unified') !== 'unified') return selected;
   const sc = scope(user);
-  return db.prepare(`SELECT c.id FROM cases c WHERE c.contact_id = ? AND c.status IN ('new','in_progress','waiting') AND ${sc.sql}`).all(contactId, ...sc.params).map((r) => r.id);
+  return MSG.unifiedCaseIds(contactId, selected, sc.sql, sc.params);
 }
-function queueManualFor(user, caseIds, waitFor = null) {
+function queueManualFor(user, caseIds, waitFor = null, onlySelected = false) {
   const res = { queued: 0, noPhone: 0, skipped: 0, closed: 0, unified: 0 };
   const rows = caseIds.map((id) => db.prepare('SELECT id, contact_id, status FROM cases WHERE id = ?').get(id)).filter((c) => c && canSeeCase(user, c.id));
   const open = rows.filter((r) => ['new', 'in_progress', 'waiting'].includes(r.status));
   res.closed = rows.length - open.length;
-  const unified = (getSetting('send_mode') || 'unified') === 'unified';
-  const groups = unified ? [...new Map(open.map((r) => [r.contact_id, null])).keys()].map((cid) => [cid, allowedOpenCases(user, cid, open.filter((x) => x.contact_id === cid).map((x) => x.id))])
+  const unified = onlySelected || (getSetting('send_mode') || 'unified') === 'unified';
+  const groups = unified ? [...new Map(open.map((r) => [r.contact_id, null])).keys()].map((cid) => [cid, allowedOpenCases(user, cid, open.filter((x) => x.contact_id === cid).map((x) => x.id), onlySelected)])
     : open.map((r) => [r.contact_id, [r.id]]);
   for (const [cid, ids] of groups) {
     const r = MSG.queueMessage(cid, { caseIds: ids, trigger: 'manual', userId: user.id, waitFor });
@@ -582,7 +591,7 @@ app.post('/api/cases/:id/auto-call', (req, res) => {
   const phone = req.body.phone || c.phone1 || c.phone2 || c.phone3;
   if (!phone) return bad(res, 'אין מספר טלפון לאדם זה');
   const cs = db.prepare('SELECT contact_id FROM cases WHERE id = ?').get(id);
-  const r = MSG.queueMessage(cs.contact_id, { caseIds: allowedOpenCases(req.user, cs.contact_id, [id]), trigger: 'manual', userId: req.user.id, phone, waitFor: +req.body.wait_for || null });
+  const r = MSG.queueMessage(cs.contact_id, { caseIds: allowedOpenCases(req.user, cs.contact_id, [id], !!req.body.only_selected), trigger: 'manual', userId: req.user.id, phone, waitFor: +req.body.wait_for || null });
   if (!r.id) return bad(res, { already_queued: 'כבר יש הודעה לאדם זה שממתינה לשליחה', nothing_open: 'אין הוראות פתוחות לאדם זה' }[r.skipped] || 'לא נשלח: ' + r.skipped);
   sendNow();
   res.json({ ok: true, phoneStatus: integ.phoneStatus(), window: sendWindow(), unified: r.count > 1, count: r.count });
@@ -793,11 +802,13 @@ app.get('/api/people/:id', P('people'), (req, res) => {
   const actions = db.prepare(`SELECT a.*, u.full_name user_name, s.name source_name FROM actions a LEFT JOIN users u ON u.id = a.user_id JOIN cases c ON c.id = a.case_id LEFT JOIN sources s ON s.id = c.source_id
     WHERE a.case_id IN (${ph}) ORDER BY a.id DESC LIMIT 300`).all(...ids);
   const voice = db.prepare(`SELECT v.*, s.name source_name FROM voice_calls v JOIN cases c ON c.id = v.case_id LEFT JOIN sources s ON s.id = c.source_id WHERE v.case_id IN (${ph}) ORDER BY v.id DESC`).all(...ids);
-  const openIds = cases.filter((c) => ['new', 'in_progress', 'waiting'].includes(c.status)).map((c) => c.id);
+  const allOpen = cases.filter((c) => ['new', 'in_progress', 'waiting'].includes(c.status)).map((c) => c.id);
+  const pick = String(req.query.cases || '').split(',').map(Number).filter((x) => allOpen.includes(x));
+  const openIds = pick.length ? pick : allOpen.length ? MSG.unifiedCaseIds(ct.id, [], 'c.id IN (' + allOpen.join(',') + ')') : [];
   let preview = null;
   if (openIds.length) {
     const m = MSG.buildMessage(ct.id, { caseIds: openIds });
-    if (m && m.count) preview = { text: m.text, count: m.count, total: m.total,
+    if (m && m.count) preview = { text: m.text, count: m.count, total: m.total, caseIds: openIds,
       queued: !!db.prepare("SELECT 1 FROM voice_calls WHERE contact_id = ? AND status = 'queued'").get(ct.id) };
   }
   res.json({ contact: ct, cases, events, actions, voice, preview });
@@ -805,7 +816,10 @@ app.get('/api/people/:id', P('people'), (req, res) => {
 // הודעה קולית אחת לאדם – על כל ההוראות הפתוחות שלו (שהשולח רשאי לראות)
 app.post('/api/people/:id/voice', P('send_voice'), (req, res) => {
   const sc = scope(req.user);
-  const ids = db.prepare(`SELECT c.id FROM cases c WHERE c.contact_id = ? AND c.status IN ('new','in_progress','waiting') AND ${sc.sql}`).all(+req.params.id, ...sc.params).map((r) => r.id);
+  const all = db.prepare(`SELECT c.id FROM cases c WHERE c.contact_id = ? AND c.status IN ('new','in_progress','waiting') AND ${sc.sql}`).all(+req.params.id, ...sc.params).map((r) => r.id);
+  // אפשר לבחור על אילו סוגים לדבר; בלי בחירה – הכל חוץ מתיקים שכבר בטיפול
+  const pick = ((req.body || {}).case_ids || []).map(Number).filter((x) => all.includes(x));
+  const ids = pick.length ? pick : MSG.unifiedCaseIds(+req.params.id, [], sc.sql, sc.params);
   if (!ids.length) return bad(res, 'אין לאדם זה הוראות פתוחות');
   const r = MSG.queueMessage(+req.params.id, { caseIds: ids, trigger: 'manual', userId: req.user.id, waitFor: +(req.body || {}).wait_for || null });
   if (!r.id) return bad(res, { already_queued: 'כבר יש הודעה לאדם זה שממתינה לשליחה', nothing_open: 'אין הוראות פתוחות לאדם זה', no_phone: 'אין מספר טלפון לאדם זה' }[r.skipped] || 'לא נשלח: ' + r.skipped);
@@ -1137,7 +1151,7 @@ app.post('/api/voice/import/:id', P('send_voice'), (req, res) => {
   res.json({ ok: true, ...r, phoneStatus: integ.phoneStatus(), window: sendWindow() });
 });
 app.post('/api/voice/cases', P('send_voice'), (req, res) => {
-  const r = queueManualFor(req.user, ((req.body || {}).case_ids || []).map(Number).filter(Boolean), +(req.body || {}).wait_for || null);
+  const r = queueManualFor(req.user, ((req.body || {}).case_ids || []).map(Number).filter(Boolean), +(req.body || {}).wait_for || null, !!(req.body || {}).only_selected);
   if (r.queued) sendNow();
   res.json({ ok: true, ...r, window: sendWindow() });
 });
@@ -1546,7 +1560,7 @@ app.get('/api/imports', (req, res) => {
 
 // ---------- הגדרות ----------
 const TEXT_KEYS = Object.keys(MSG.DEFAULTS);
-const SETTING_KEYS = [...TEXT_KEYS, 'retry_mode', 'retry_after_days', 'retry_time', 'retry_skip_worker', 'ui_theme', 'ui_zoom', 'ui_anim', 'ui_icons', 'backup_offsite', 'backup_offsite_hour', 'backup_email', 'health_enabled', 'health_units_min', 'worker_updates_to', 'audit_keep_days', 'rep_style', 'rep_color', 'call_ring_seconds', 'record_max_seconds', 'mail_vm_wait_minutes', 'popup_who', 'same_number_gap_minutes', 'unanswered_after_minutes', 'friday_stop_hour', 'work_days', 'outcome_no_answer_days', 'outcome_no_answer_tries', 'outcome_promised_check_days', 'outcome_waiting_after_days', 'outcome_method_check_days', 'outcome_cancel_days', 'backup_keep', 'push_enabled', 'popup_enabled', 'popup_sound', 'popup_seconds', 'popup_title', 'popup_text', 'voice_layout', 'mail_mute_until', 'mail_subject_voicemail', 'mail_design_voicemail', 'mail_design_worker', 'mail_design_admin', 'mail_design_contact', 'mail_style', 'mail_font', 'mail_font_size', 'mail_color', 'mail_bg', 'mail_header_title', 'mail_header_sub', 'mail_logo', 'mail_footer', 'mail_footer_note', 'mail_buttons', 'mail_test_mode', 'mail_daily_limit', 'mail_shabbat', 'mail_weekly_day', 'mail_weekly_excel', 'mail_worker_alert_days', 'mail_worker_alert_min', 'mail_contact_reminder_days', 'mail_contact_reminder_max', 'mail_contact_expiry_days', 'mail_morning', 'mail_nudge', 'mail_urgent', 'mail_stale', 'mail_new_case', 'mail_callback', 'mail_admin_daily', 'mail_weekly', 'mail_escalation', 'mail_worker_alert', 'mail_failures', 'mail_contact_return', 'mail_contact_reminder', 'mail_contact_expiry', 'mail_contact_return_subject', 'mail_contact_return_body', 'mail_contact_reminder_subject', 'mail_contact_reminder_body', 'mail_contact_expiry_subject', 'mail_contact_expiry_body', 'email_from_name', 'gas_url', 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
+const SETTING_KEYS = [...TEXT_KEYS, 'retry_mode', 'unify_skip_in_progress', 'retry_after_days', 'retry_time', 'retry_skip_worker', 'ui_theme', 'ui_zoom', 'ui_anim', 'ui_icons', 'backup_offsite', 'backup_offsite_hour', 'backup_email', 'backup_drive_folder', 'health_enabled', 'health_units_min', 'worker_updates_to', 'audit_keep_days', 'rep_style', 'rep_color', 'call_ring_seconds', 'record_max_seconds', 'mail_vm_wait_minutes', 'popup_who', 'same_number_gap_minutes', 'unanswered_after_minutes', 'friday_stop_hour', 'work_days', 'outcome_no_answer_days', 'outcome_no_answer_tries', 'outcome_promised_check_days', 'outcome_waiting_after_days', 'outcome_method_check_days', 'outcome_cancel_days', 'backup_keep', 'push_enabled', 'popup_enabled', 'popup_sound', 'popup_seconds', 'popup_title', 'popup_text', 'voice_layout', 'mail_mute_until', 'mail_subject_voicemail', 'mail_design_voicemail', 'mail_design_worker', 'mail_design_admin', 'mail_design_contact', 'mail_style', 'mail_font', 'mail_font_size', 'mail_color', 'mail_bg', 'mail_header_title', 'mail_header_sub', 'mail_logo', 'mail_footer', 'mail_footer_note', 'mail_buttons', 'mail_test_mode', 'mail_daily_limit', 'mail_shabbat', 'mail_weekly_day', 'mail_weekly_excel', 'mail_worker_alert_days', 'mail_worker_alert_min', 'mail_contact_reminder_days', 'mail_contact_reminder_max', 'mail_contact_expiry_days', 'mail_morning', 'mail_nudge', 'mail_urgent', 'mail_stale', 'mail_new_case', 'mail_callback', 'mail_admin_daily', 'mail_weekly', 'mail_escalation', 'mail_worker_alert', 'mail_failures', 'mail_contact_return', 'mail_contact_reminder', 'mail_contact_expiry', 'mail_contact_return_subject', 'mail_contact_return_body', 'mail_contact_reminder_subject', 'mail_contact_reminder_body', 'mail_contact_expiry_subject', 'mail_contact_expiry_body', 'email_from_name', 'gas_url', 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
   'office_phone', 'part_pause', 'show_hebrew_dates', 'accent_color', 'admin_home', 'session_days', 'daily_call_limit', 'retry_unanswered_hours', 'retry_unanswered_max', 'min_days_between_auto', 'warm_check', 'callback_same_minutes', 'google_client_id', 'shabbat_stop_minutes', 'shabbat_resume', 'block_chol_hamoed', 'block_tisha_bav', 'tts_rate', 'tts_voice', 'google_tts_key', 'google_tts_voice', 'transcription_mode', 'stt_openai_key', 'stt_openai_model', 'tab_icons', 'yemot_system', 'yemot_password', 'yemot_template_id', 'yemot_ivr_path', 'yemot_caller_id', 'nedarim_target', 'email_provider', 'brevo_api_key', 'email_from_name', 'new_contact_days', 'escalate_days', 'morning_hour', 'nudge_hour', 'urgent_hours', 'org_name', 'stale_days', 'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_pass', 'smtp_from', 'phone_provider', 'phone_api_url', 'phone_api_key', 'phone_caller_id', 'phone_message'];
 app.get('/api/settings', auth.requireAdmin, (req, res) => {
   const out = {};
@@ -1728,7 +1742,7 @@ app.get('/api/backup', auth.requireAdmin, wrap(async (req, res) => {
 
 // ---------- יומן שינויים, בדיקת תקינות, גיבוי מחוץ לשרת (מנהל בלבד) ----------
 app.get('/api/audit', auth.requireAdmin, (req, res) => res.json({ ...audit.list(req.query || {}), users: db.prepare('SELECT id, full_name, role, active FROM users ORDER BY full_name').all(), owner: (db.prepare("SELECT id, full_name FROM users WHERE role = 'admin' AND active = 1 ORDER BY id LIMIT 1").get() || {}), updatesTo: getSetting('worker_updates_to') || '', keepDays: getSetting('audit_keep_days') || '365' }));
-app.get('/api/health', auth.requireAdmin, (req, res) => { const H = require('./src/health'); res.json({ last: H.last(), owner: H.ownerEmail(), folder: H.DRIVE_FOLDER, offsite: { last: getSetting('backup_offsite_last') || '', error: getSetting('backup_offsite_error') || '' } }); });
+app.get('/api/health', auth.requireAdmin, (req, res) => { const H = require('./src/health'); res.json({ last: H.last(), owner: H.ownerEmail(), folder: H.DRIVE_FOLDER, folderId: H.driveFolderId(), offsite: { last: getSetting('backup_offsite_last') || '', error: getSetting('backup_offsite_error') || '' } }); });
 app.post('/api/health/run', auth.requireAdmin, wrap(async (req, res) => res.json(await require('./src/health').check())));
 app.post('/api/backup/offsite', auth.requireAdmin, wrap(async (req, res) => { const r = await require('./src/health').offsiteBackup({ force: true }); if (r.error) return bad(res, r.error); res.json(r); }));
 

@@ -538,3 +538,20 @@ body[data-rep="bw"] .report .rep-table tbody tr:nth-child(even) { background: #f
 .au-t .au-d { max-width: 520px; color: var(--muted); line-height: 1.5; }
 .au-link { cursor: pointer; }
 .au-link:hover td { background: var(--primary-soft); }
+/* ---------- תיק מלא: כל הסוגים של האדם במסך אחד ---------- */
+.tchips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
+.tchip { --tc: var(--primary); display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--tc) 35%, transparent); background: color-mix(in srgb, var(--tc) 8%, var(--surface)); color: var(--text); font-size: 13.5px; text-decoration: none; }
+.tchip i, .tb-line i, .evg-hd i { width: 9px; height: 9px; border-radius: 50%; background: var(--tc); display: inline-block; flex: none; }
+.tchip.on { border-color: var(--tc); box-shadow: inset 0 0 0 1px var(--tc); font-weight: 600; }
+.tchip.sm { font-size: 12px; padding: 1px 8px; vertical-align: middle; }
+.tchip .badge { font-size: 11px; }
+.tb-line { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.ev-multi .evg-h td { background: color-mix(in srgb, var(--tc) 10%, var(--surface)); border-top: 2px solid var(--tc); padding: 8px 10px; }
+.evg-hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.evg-hd b { color: var(--tc); font-size: 15px; }
+.evg-amt { margin-inline-start: auto; }
+.evg-cur { color: var(--tc); font-weight: 600; }
+.ev-multi .evg tr:not(.evg-h) td:first-child { border-inline-start: 4px solid var(--tc); }
+.ev-multi .evg.closed tr:not(.evg-h) { opacity: .65; }
+.tl-tags { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 3px; }
+.vscope .check { display: block; margin: 4px 0; }

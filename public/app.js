@@ -539,13 +539,14 @@ function renderBulk() {
       const ids = [...state.selected];
       const m = modal(`<h2>שליחת הודעה קולית ל-${ids.length} תיקים</h2>
         <p>כל אחד ישמע את השם שלו, הסכום והסעיף, ואחר כך את התפריט: 1 השארת הודעה, 2 מעבר למשרדי הישיבה.</p>
+        ${scopeChoice()}
         <p class="small muted">עלות משוערת: עד ${ids.length} יחידות (0.1 למי שלא עונה, כיחידה למי שעונה). תיקים סגורים, תיקים בלי טלפון ומי שכבר מחכה לשיחה – ידולגו. השיחות יוצאות בימים א'–ה' 9:00–20:00.</p>
         <div class="modal-actions"><button class="btn primary" id="ok">אישור ושליחה</button><button class="btn" data-close>ביטול</button></div>`);
       m.querySelector('#ok').onclick = async (ev) => {
         ev.target.disabled = true;
         try {
           const g = await warmGate({ case_ids: ids }); if (!g) return;
-          const r = await api('POST', '/api/voice/cases', { case_ids: ids, ...g });
+          const r = await api('POST', '/api/voice/cases', { case_ids: ids, only_selected: m.querySelector('[name=vscope]:checked').value === 'only', ...g });
           m.remove(); state.selected.clear();
           toast(`${r.queued} הודעות – ${r.window.label}${r.noPhone ? ` · ${r.noPhone} בלי טלפון` : ''}${r.skipped ? ` · ${r.skipped} דולגו` : ''}`);
           loadTable();
@@ -589,10 +590,21 @@ async function renderCase(id) {
   const [d] = await Promise.all([api('GET', `/api/cases/${id}`), loadUsers()]);
   const { case: c, contact: ct, events, actions, assignments, otherCases, calls } = d;
   const closed = ['resolved', 'unresolvable'].includes(c.status);
+  // כל התיקים של האדם במסך אחד – כל סוג בצבע משלו
+  const groups = d.groups && d.groups.length ? d.groups : [{ case: c, events }];
+  const multi = groups.length > 1;
+  const TCOL = ['#2563eb', '#7c3aed', '#0d9488', '#d97706', '#db2777', '#4b5563'];
+  groups.forEach((g, i) => { g.color = TCOL[i % TCOL.length]; });
+  const gOf = (caseId) => groups.find((g) => g.case.id === caseId) || groups[0];
+  const allEvents = groups.flatMap((g) => g.events);
+  const openGroups = groups.filter((g) => !caseClosed(g.case));
+  const tName = (k) => k.source_name || `תיק ${k.id}`;
+  const otherOut = otherCases.filter((o) => !groups.some((g) => g.case.id === o.id));
   let extra = {};
   try { extra = ct.extra_json ? JSON.parse(ct.extra_json) : {}; } catch (_) { /* */ }
   $app.innerHTML = shell('cases', `
     <div class="page-head"><div><a href="#/cases" class="small">→ חזרה לרשימה</a><h1>${esc(ct.full_name || '(ללא שם)')} ${badge(c.status)}</h1>
+      ${multi ? `<div class="tchips">${groups.map((g) => `<a class="tchip ${g.case.id === c.id ? 'on' : ''}" href="#/case/${g.case.id}" style="--tc:${g.color}" title="${g.case.id === c.id ? 'התיק שבניהול כעת' : 'ניהול התיק הזה (סטטוס, מטפל, מעקב)'}"><i></i>${esc(tName(g.case))} ${badge(g.case.status)}${caseClosed(g.case) ? '' : ` <b>${money(caseOpenAmt(g.case))}</b>`}</a>`).join('')}</div>` : ''}
       <p class="sub"><a href="#/person/${c.contact_id}">כרטיס האדם המלא (כל הסוגים)</a> • ${c.source_name ? `<strong>${esc(c.source_name)}</strong> • ` : ''}תיק מס' ${c.id} • מזהה איש קשר ${esc(ct.external_id)} • נפתח ${fdate(c.created_at)}</p></div>
       ${closed ? '' : '<button class="btn primary" id="logCall">תיעוד שיחה</button>'}</div>
     ${c.status === 'waiting' ? `<div class="notice info">התיק ממתין לחודש הבא. ב-${fdate(c.next_followup_date)} הוא יחזור אוטומטית לרשימת המעקב הפעילה.</div>` : ''}
@@ -608,10 +620,12 @@ async function renderCase(id) {
             ${ct.email ? `<dt>דוא"ל</dt><dd><a class="ltr" href="mailto:${esc(ct.email)}">${esc(ct.email)}</a></dd>` : ''}
             ${Object.entries(extra).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}
           </dl>
-          ${c.source_kind === 'payment_methods' ? '' : `<div class="total-box"><div class="small muted">${caseClosed(c) ? 'סכום התיק' : 'סכום פתוח לתשלום'}</div><div class="v">${money(caseOpenAmt(c))}</div><div class="small">${events.length} חיובים שחזרו${!caseClosed(c) && c.resolved_events ? ` · <span class="ok-txt">✓ ${c.resolved_events} הוסדרו (${money(c.resolved_amount)})</span> · מתוך ${money(c.total_amount)}<div class="pbar pbar-lg"><i style="width:${Math.round((100 * c.resolved_amount) / (c.total_amount || 1))}%"></i></div>` : ''}</div></div>`}
+          ${multi ? `<div class="total-box"><div class="small muted">סכום פתוח לתשלום – כל הסוגים</div><div class="v">${money(openGroups.reduce((a, g) => a + caseOpenAmt(g.case), 0))}</div>
+            ${groups.map((g) => `<div class="small tb-line" style="--tc:${g.color}"><i></i>${esc(tName(g.case))}: <b>${caseClosed(g.case) ? 'סגור' : money(caseOpenAmt(g.case))}</b>${g.case.resolved_events && !caseClosed(g.case) ? ` <span class="ok-txt">(✓ הוסדר ${money(g.case.resolved_amount)})</span>` : ''}</div>`).join('')}</div>` : c.source_kind === 'payment_methods' ? '' : `<div class="total-box"><div class="small muted">${caseClosed(c) ? 'סכום התיק' : 'סכום פתוח לתשלום'}</div><div class="v">${money(caseOpenAmt(c))}</div><div class="small">${events.length} חיובים שחזרו${!caseClosed(c) && c.resolved_events ? ` · <span class="ok-txt">✓ ${c.resolved_events} הוסדרו (${money(c.resolved_amount)})</span> · מתוך ${money(c.total_amount)}<div class="pbar pbar-lg"><i style="width:${Math.round((100 * c.resolved_amount) / (c.total_amount || 1))}%"></i></div>` : ''}</div></div>`}
         </div>
         <div class="card">
-          <h2>טיפול</h2>
+          <h2>טיפול${multi ? ` <span class="tchip on sm" style="--tc:${gOf(c.id).color}"><i></i>${esc(tName(c))}</span>` : ''}</h2>
+          ${multi ? `<p class="small muted" style="margin:-6px 0 10px">סטטוס, מטפל ומעקב – של ${esc(tName(c))}. לטיפול בסוג אחר: ${groups.filter((g) => g.case.id !== c.id).map((g) => `<a href="#/case/${g.case.id}">${esc(tName(g.case))}</a>`).join(' · ')}</p>` : ''}
           <div class="field"><label>סטטוס</label><div class="row">${badge(c.status)} <button class="btn sm" id="chStatus">שינוי סטטוס</button></div></div>
           <div class="field"><label>מטפל אחראי</label><div class="row"><strong>${esc(c.assignee || '— ללא —')}</strong> <button class="btn sm" id="chAssign">${c.assignee ? 'העברה לעובד אחר' : 'שיוך'}</button></div></div>
           <div class="field"><label>תאריך מעקב הבא</label><div class="row"><input type="date" id="fu" value="${esc(c.next_followup_date || '')}" style="width:auto" ${closed ? 'disabled' : ''}><button class="btn sm" id="saveFu" ${closed ? 'disabled' : ''}>עדכון</button></div></div>
@@ -621,14 +635,14 @@ async function renderCase(id) {
           ${calls.length ? `<div class="small muted" style="margin-top:6px">${calls.map((q) => `${fdate(q.created_at)} – <span class="ltr">${esc(q.phone)}</span> – ${esc(VOICE_ST[q.status] || q.status)}${q.digit_pressed ? ' – הקיש ' + esc(q.digit_pressed) : ''}`).join('<br>')}</div>` : ''}
         </div>
         ${can('delete') ? '<div class="card"><h2>מחיקה</h2><p class="small muted">למחיקת תיק שנוצר בטעות. כל השורות, השיחות וההיסטוריה שלו נמחקות.</p><button class="btn danger" id="delCase">מחיקת התיק כולו</button></div>' : ''}
-        ${otherCases.length ? `<div class="card"><h2>תיקים נוספים של אותו אדם</h2>${otherCases.map((o) => `<div class="row small"><a href="#/case/${o.id}">תיק ${o.id}</a> ${badge(o.status)} ${money(o.total)} <span class="muted">${fdate(o.created_at.slice(0, 10))}</span></div>`).join('')}</div>` : ''}
+        ${otherOut.length ? `<div class="card"><h2>תיקים נוספים של אותו אדם</h2>${otherOut.map((o) => `<div class="row small"><a href="#/case/${o.id}">תיק ${o.id}</a> ${badge(o.status)} ${money(o.total)} <span class="muted">${fdate(o.created_at.slice(0, 10))}</span></div>`).join('')}</div>` : ''}
       </div>
       <div>
         <div class="card">
-          <div class="row" style="justify-content:space-between"><h2 style="margin:0">${c.source_kind === 'payment_methods' ? 'פרטי אמצעי תשלום' : 'חיובים שחזרו'}</h2><button class="btn sm" id="addEv">הוספת חיוב ידנית</button></div><div style="height:10px"></div>
+          <div class="row" style="justify-content:space-between"><h2 style="margin:0">${c.source_kind === 'payment_methods' && !multi ? 'פרטי אמצעי תשלום' : 'חיובים שחזרו'}${multi ? ` <span class="small muted">– כל הסוגים של ${esc(ct.full_name || '')}</span>` : ''}</h2><button class="btn sm" id="addEv">הוספת חיוב ידנית${multi ? ` ל${esc(tName(c))}` : ''}</button></div><div style="height:10px"></div>
           ${(() => {
             // עמודות שמוצגות רק אם יש בהן מידע באחת השורות – כדי שהטבלה תיכנס במסך בלי גלילה הצידה
-            const has = (f) => events.some((e) => f(e));
+            const has = (f) => allEvents.some((e) => f(e));
             const cols = [
               ['תאריך', (e) => `<span class="nowrap">${fdate(e.charge_date)}</span>`, true],
               ['סכום', (e) => money(e.amount), true, 'num'],
@@ -644,9 +658,19 @@ async function renderCase(id) {
                 : `<span class="badge st-in_progress">פתוחה</span><div class="ev-acts">${can('change_status') ? `<button class="btn sm" data-evst="${e.id}" data-to="resolved" title="סימון שההוראה הוסדרה">✓ הוסדרה</button>` : ''}${can('send_voice') ? `<button class="btn sm" data-evvoice="${e.id}" title="הודעה קולית רק על הוראה זו">📞 הודעה</button>` : ''}</div>`, true],
               ['', (e) => `<button class="btn sm danger ic-btn" data-delev="${e.id}" title="מחיקת השורה">🗑</button>`, can('delete')],
             ].filter((c) => c[2]);
-            return `<div class="table-wrap"><table class="ev-table"><thead><tr>${cols.map((c) => `<th class="${c[3] || ''}">${c[0]}</th>`).join('')}</tr></thead><tbody>
-              ${events.map((e) => `<tr>${cols.map((c) => `<td class="${c[3] || ''}">${c[1](e)}</td>`).join('')}</tr>`).join('')}
+            const row = (e) => `<tr>${cols.map((c) => `<td class="${c[3] || ''}">${c[1](e)}</td>`).join('')}</tr>`;
+            if (!multi) return `<div class="table-wrap"><table class="ev-table"><thead><tr>${cols.map((c) => `<th class="${c[3] || ''}">${c[0]}</th>`).join('')}</tr></thead><tbody>
+              ${events.map(row).join('')}
             </tbody><tfoot><tr><td><strong>סה"כ</strong></td><td class="num"><strong>${money(c.total_amount)}</strong></td><td colspan="${cols.length - 2}"></td></tr></tfoot></table></div>`;
+            // כמה סוגים: כותרת צבעונית לכל סוג, השורות שלו, וסיכום שלו
+            return `<div class="table-wrap"><table class="ev-table ev-multi"><thead><tr>${cols.map((c) => `<th class="${c[3] || ''}">${c[0]}</th>`).join('')}</tr></thead>
+              ${groups.map((g) => `<tbody class="evg ${g.case.id === c.id ? 'cur' : ''} ${caseClosed(g.case) ? 'closed' : ''}" style="--tc:${g.color}">
+                <tr class="evg-h"><td colspan="${cols.length}"><div class="evg-hd"><i></i><b>${esc(tName(g.case))}</b> ${badge(g.case.status)}
+                  <span class="muted small">תיק ${g.case.id} · ${g.events.length} חיובים · מטפל: ${esc(g.case.assignee || '—')}</span>
+                  <span class="evg-amt">${caseClosed(g.case) ? '' : `פתוח: <b>${money(caseOpenAmt(g.case))}</b>`}</span>
+                  ${g.case.id === c.id ? '<span class="small evg-cur">בניהול כעת</span>' : `<a class="btn sm" href="#/case/${g.case.id}">לניהול התיק הזה</a>`}</div></td></tr>
+                ${g.events.map(row).join('')}</tbody>`).join('')}
+              <tfoot><tr><td><strong>סה"כ</strong></td><td class="num"><strong>${money(groups.reduce((a, g) => a + (g.case.total_amount || 0), 0))}</strong></td><td colspan="${cols.length - 2}" class="small muted">${groups.map((g) => `${esc(tName(g.case))}: ${money(g.case.total_amount)}`).join(' · ')}</td></tr></tfoot></table></div>`;
           })()}
         </div>
         <div class="card">
@@ -656,15 +680,22 @@ async function renderCase(id) {
               <div class="field"><label>סוג פעולה</label><select name="type">${Object.entries(ACTION_TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
               <div class="field"><label>תאריך מעקב הבא (לא חובה)</label><input type="date" name="followup_date" min="${todayIso()}"></div>
             </div>
+            ${openGroups.length > 1 ? `<div class="field"><label>על איזה תיק לרשום?</label><select name="target"><option value="all">כל התיקים הפתוחים של האדם (${openGroups.map((g) => esc(tName(g.case))).join(' + ')})</option>${openGroups.map((g) => `<option value="${g.case.id}">רק ${esc(tName(g.case))}</option>`).join('')}</select></div>` : ''}
             <div class="field"><label>תיאור</label><textarea name="text" placeholder="לדוגמה: דיברתי עם האדם. התחייב לשלם את כל החובות בחודש הבא."></textarea></div>
             <button class="btn primary">שמירת פעולה</button>
           </form>
         </div>
         <div class="card">
           <h2>היסטוריית פעולות</h2>
-          ${actions.length ? `<ul class="timeline">${actions.map((a) => `<li class="${ACTION_TYPES[a.type] ? '' : 'sys'}">
+          ${(() => {
+            // פעולה שנרשמה על כמה תיקים יחד מוצגת פעם אחת, עם תגית לכל סוג
+            const list = [];
+            for (const a of actions) { const p = list[list.length - 1];
+              if (p && p.text === a.text && p.created_at === a.created_at && p.user_id === a.user_id && p.type === a.type) p.cases.push(a.case_id); else list.push({ ...a, cases: [a.case_id] }); }
+            return list.length ? `<ul class="timeline">${list.map((a) => `<li class="${ACTION_TYPES[a.type] ? '' : 'sys'}">
             <div class="meta">${fdate(a.created_at)}<br>${esc(a.user_name || 'מערכת')}<div class="kind">${esc(ACTION_TYPES[a.type] || SYS_TYPES[a.type] || a.type)}</div></div>
-            <div class="txt">${esc(a.text)}</div></li>`).join('')}</ul>` : '<div class="empty">אין פעולות עדיין</div>'}
+            <div class="txt">${multi ? `<div class="tl-tags">${[...new Set(a.cases)].map((id) => { const g = gOf(id); return `<span class="tchip sm" style="--tc:${g.color}"><i></i>${esc(tName(g.case))}</span>`; }).join('')}</div>` : ''}${esc(a.text)}</div></li>`).join('')}</ul>` : '<div class="empty">אין פעולות עדיין</div>';
+          })()}
         </div>
         ${assignments.length ? `<div class="card"><h2>היסטוריית שיוכים</h2><table><thead><tr><th>תאריך</th><th>ממטפל</th><th>למטפל</th><th>בוצע ע"י</th><th>הערה</th></tr></thead><tbody>
           ${assignments.map((a) => `<tr><td class="nowrap small">${fdate(a.created_at)}</td><td>${esc(a.from_name || '—')}</td><td>${esc(a.to_name || '—')}</td><td>${esc(a.by_name || '')}</td><td class="small">${esc(a.note || '')}</td></tr>`).join('')}</tbody></table></div>` : ''}
@@ -674,7 +705,9 @@ async function renderCase(id) {
   const reload = () => renderCase(id);
   document.getElementById('actForm').onsubmit = async (e) => {
     e.preventDefault();
-    try { await api('POST', `/api/cases/${id}/actions`, formData(e.target)); toast('הפעולה נשמרה'); reload(); } catch (err) { toast(err.message, true); }
+    const fd = formData(e.target); const tg = fd.target; delete fd.target;
+    const targets = !tg ? [id] : tg === 'all' ? openGroups.map((g) => g.case.id) : [+tg];
+    try { for (const t of targets) await api('POST', `/api/cases/${t}/actions`, fd); toast(targets.length > 1 ? `הפעולה נשמרה ב-${targets.length} התיקים` : 'הפעולה נשמרה'); reload(); } catch (err) { toast(err.message, true); }
   };
   document.getElementById('chAssign').onclick = () => { assignDialog([c.id], c.assigned_user_id); };
   const confirmDelete = (title, text, url, after) => {
@@ -684,7 +717,7 @@ async function renderCase(id) {
     m.querySelector('#ok').onclick = async () => { try { const r = await api('DELETE', url, formData(m)); m.remove(); toast('נמחק'); after(r); } catch (e) { toast(e.message, true); } };
   };
   document.querySelectorAll('[data-evedit]').forEach((b) => b.addEventListener('click', () => {
-    const e = events.find((x) => x.id === +b.dataset.evedit); if (!e) return;
+    const e = allEvents.find((x) => x.id === +b.dataset.evedit); if (!e) return;
     const ym = (() => { const m = String(e.expiry || '').match(/^(\d{1,2})\s*[\/\-.]\s*(\d{2,4})$/); return m ? `${m[2].length === 2 ? '20' + m[2] : m[2]}-${String(m[1]).padStart(2, '0')}` : ''; })();
     const m = modal(`<h2>עדכון הוראה</h2>
       <div class="field"><label>סעיף חיוב</label><input type="text" name="charge_item" value="${esc(e.charge_item || '')}"></div>
@@ -700,7 +733,7 @@ async function renderCase(id) {
     try { const r = await api('POST', `/api/events/${b.dataset.evvoice}/voice`, g); toast(r.window ? r.window.label : 'נשלח'); reload(); } catch (err) { b.disabled = false; toast(err.message, true); }
   }));
   document.querySelectorAll('[data-evst]').forEach((b) => b.addEventListener('click', () => {
-    const e = events.find((x) => x.id === +b.dataset.evst);
+    const e = allEvents.find((x) => x.id === +b.dataset.evst);
     const toOpen = b.dataset.to === 'open';
     const m = modal(`<h2>${toOpen ? 'פתיחה מחדש של הוראה' : 'סימון הוראה כהוסדרה'}</h2><p>${fdate(e.charge_date)} · ${money(e.amount)}${e.charge_item ? ' · ' + esc(e.charge_item) : ''}</p>
       ${toOpen ? '' : '<label class="check"><input type="checkbox" name="confirm_settled"> אני מאשר/ת שהתשלום עבור הוראה זו הוסדר</label><br>'}
@@ -710,9 +743,9 @@ async function renderCase(id) {
     m.querySelector('#ok').onclick = async () => { try { const r = await api('POST', `/api/events/${e.id}/status`, { status: b.dataset.to, ...formData(m) }); m.remove(); toast(r.caseClosed ? 'כל ההוראות הוסדרו – התיק נסגר' : 'נשמר'); reload(); } catch (err) { toast(err.message, true); } };
   }));
   document.querySelectorAll('[data-delev]').forEach((b) => b.addEventListener('click', () => {
-    const e = events.find((x) => x.id === +b.dataset.delev);
-    confirmDelete('מחיקת שורת חיוב', `למחוק את השורה ${fdate(e.charge_date)} · ${money(e.amount)}${e.charge_item ? ' · ' + esc(e.charge_item) : ''}?${events.length === 1 ? ' <strong>זו השורה היחידה בתיק, ולכן גם התיק יימחק.</strong>' : ''}`,
-      `/api/events/${e.id}`, (r) => (r.caseDeleted ? (location.hash = '#/cases') : reload()));
+    const e = allEvents.find((x) => x.id === +b.dataset.delev);
+    confirmDelete('מחיקת שורת חיוב', `למחוק את השורה ${fdate(e.charge_date)} · ${money(e.amount)}${e.charge_item ? ' · ' + esc(e.charge_item) : ''}?${gOf(e.case_id).events.length === 1 ? ' <strong>זו השורה היחידה בתיק, ולכן גם התיק יימחק.</strong>' : ''}`,
+      `/api/events/${e.id}`, (r) => (r.caseDeleted ? (e.case_id === c.id ? (location.hash = '#/cases') : reload()) : reload()));
   }));
   const dc = document.getElementById('delCase');
   if (dc) dc.onclick = () => confirmDelete('מחיקת תיק', `למחוק לגמרי את התיק של ${esc(ct.full_name || '')} (${events.length} שורות, ${money(c.total_amount)})?`, `/api/cases/${c.id}`, () => (location.hash = '#/cases'));
@@ -731,6 +764,7 @@ async function renderCase(id) {
     const m = modal(`<h2>שיחה אוטומטית</h2>
       <div class="notice warn" id="phSt">בודק סטטוס חיבור…</div>
       <div class="field"><label>מספר</label><select name="phone">${phones.map((p) => `<option>${esc(p)}</option>`).join('')}</select></div>
+      ${openGroups.length > 1 ? scopeChoice(c.source_name) : ''}
       <p class="small muted">האדם ישמע את נוסח ההודעה של סוג הקובץ, עם תפריט: 1 – תשלום בנדרים פלוס, 2 – השארת הודעה למזכירות, 3 – תזכורת טלפונית בעוד כמה ימים. השיחה יוצאת מיד (בימים א'–ה' בין 9:00 ל-20:00; מחוץ לשעות אלה – ביום העבודה הבא ב-9:00). עלות: יחידה אחת.</p>
       <div class="modal-actions"><button class="btn primary" id="ok">שליחה עכשיו</button><button class="btn" data-close>ביטול</button></div>`);
     api('GET', '/api/stats').then(() => {}); // שומר סשן
@@ -738,7 +772,8 @@ async function renderCase(id) {
     m.querySelector('#ok').onclick = async () => {
       try {
         const g = await warmGate({ case_ids: [id] }); if (!g) return;
-        const r = await api('POST', `/api/cases/${id}/auto-call`, { ...formData(m), ...g });
+        const sc = m.querySelector('[name=vscope]:checked');
+        const r = await api('POST', `/api/cases/${id}/auto-call`, { phone: m.querySelector('[name=phone]').value, only_selected: !!sc && sc.value === 'only', ...g });
         m.remove(); toast(r.phoneStatus.state === 'not_configured' ? 'שירות החיוג לא מחובר' : r.window.label); setTimeout(reload, 4000);
       } catch (err) { toast(err.message, true); }
     };
@@ -753,6 +788,12 @@ async function renderCase(id) {
   document.getElementById('chStatus').onclick = () => statusDialog(c, reload);
 }
 
+// בחירה בחלון השליחה: הודעה רק על הסוג הזה, או על כל מה שפתוח אצל האדם
+function scopeChoice(srcName) {
+  return `<div class="field vscope"><label>על מה ההודעה?</label>
+    <label class="check"><input type="radio" name="vscope" value="only" checked> רק על ${srcName ? `<b>${esc(srcName)}</b>` : 'התיקים שסימנתי'} – בלי להזכיר סוגים אחרים של אותו אדם</label>
+    <label class="check"><input type="radio" name="vscope" value="all"> על כל מה שפתוח אצל האדם (חוץ מתיקים שכבר בטיפול)</label></div>`;
+}
 function statusDialog(c, done) {
   const m = modal(`<h2>שינוי סטטוס</h2>
     <div class="field"><label>סטטוס חדש</label><select name="status">${Object.entries(STATUSES).map(([k, v]) => `<option value="${k}" ${k === c.status ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
@@ -1238,6 +1279,7 @@ async function renderSettings() {
       ${inp('min_days_between_auto', 'הודעות אוטומטיות: לא יותר מאחת לאדם בכל X ימים (0 = בלי הגבלה)', 'number', 'min="0" max="60"')}
       ${inp('callback_same_minutes', 'מי שמתקשר בחזרה תוך X דקות – ישמע את אותה הודעה שקיבל (אחר כך: ההודעה המאוחדת)', 'number', 'min="2" max="120"')}
       ${sel('warm_check', 'לפני שליחה – לבדוק אם יש חלקים חדשים ולהציע שיחת חימום', [['1', 'כן (מומלץ)'], ['0', 'לא']])}
+      ${sel('unify_skip_in_progress', 'הודעה על כל מה שפתוח אצל האדם – תיקים שכבר "בטיפול"', [['1', 'לא להזכיר אותם (מומלץ)'], ['0', 'להזכיר גם אותם']])}
     </div><p class="small muted">מגבלת שיחות לא פועלת בשבת וחג ומחוץ לשעות השליחה – השיחות מחכות לחלון הבא. חיוג חוזר למי שלא ענה – בקטגוריה 🤖 אוטומציות ותזכורות.</p></div>
     <div class="card"><h2>אבטחה</h2><div class="grid2">
       ${inp('session_days', 'כמה ימים להישאר מחובר במחשב (1–90)', 'number', 'min="1" max="90"')}
@@ -1470,8 +1512,9 @@ async function renderMailManager() {
     return Utilities.newBlob(Utilities.base64Decode(a.data), a.type, a.name);
   });
   if (d.drive) {
-    var it = DriveApp.getFoldersByName(d.drive.folder);
-    var f = it.hasNext() ? it.next() : DriveApp.createFolder(d.drive.folder);
+    var f;
+    if (d.drive.id) f = DriveApp.getFolderById(d.drive.id);
+    else { var it = DriveApp.getFoldersByName(d.drive.folder); f = it.hasNext() ? it.next() : DriveApp.createFolder(d.drive.folder); }
     files.forEach(function (b) { f.createFile(b); });
     var all = [], fi = f.getFiles();
     while (fi.hasNext()) all.push(fi.next());
@@ -2340,7 +2383,8 @@ async function renderPeople() {
 
 async function renderPerson(id) {
   if (can('assign') && !state.users) await loadUsers().catch(() => {});
-  const d = await api('GET', `/api/people/${id}`);
+  const pickSel = (state.personPick || (state.personPick = {}))[id];
+  const d = await api('GET', `/api/people/${id}${pickSel && pickSel.length ? '?cases=' + pickSel.join(',') : ''}`);
   const ct = d.contact;
   const open = d.cases.filter((c) => !['resolved', 'unresolvable'].includes(c.status));
   const openAmt = open.reduce((a, c) => a + (c.total_amount || 0), 0);
@@ -2355,9 +2399,10 @@ async function renderPerson(id) {
       <div class="kpi"><div class="label">טיפול אחרון</div><div class="value" style="font-size:20px">${d.actions[0] ? fdate(d.actions[0].created_at.slice(0, 10)) : '—'}</div><div class="hint">${esc(d.actions[0] ? (d.actions[0].user_name || 'מערכת') : '')}</div></div>
     </div>
     ${d.preview && d.preview.count && can('send_voice') ? `<div class="card" style="border:2px solid var(--primary)">
-      <div class="row" style="justify-content:space-between"><h2 style="margin:0">📞 הודעה קולית אחת על כל מה שפתוח (${d.preview.count} הוראות · ${money(d.preview.total)})</h2>
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">📞 ${open.length > 1 && d.preview.caseIds.length < open.length ? `הודעה קולית רק על ${esc(open.filter((c) => d.preview.caseIds.includes(c.id)).map((c) => c.source_name || 'תיק ' + c.id).join(' + '))}` : 'הודעה קולית אחת על כל מה שפתוח'} (${d.preview.count} הוראות · ${money(d.preview.total)})</h2>
       <button class="btn primary" id="pSend" ${[ct.phone1, ct.phone2, ct.phone3].some(Boolean) ? '' : 'disabled title="אין טלפון"'}>שליחת הודעה קולית עכשיו</button>
       <button class="btn" id="pHear" title="הטלפון שלך יצלצל ותשמע בדיוק מה האדם יקבל">🎧 לשמוע בטלפון שלי</button></div>
+      ${open.length > 1 ? `<div class="row vpick" style="margin-top:10px"><span class="small"><b>על מה לדבר:</b></span>${open.map((c) => `<label class="check"><input type="checkbox" data-vpick="${c.id}" ${d.preview.caseIds.includes(c.id) ? 'checked' : ''}> ${esc(c.source_name || 'תיק ' + c.id)} ${c.status === 'in_progress' ? '<span class="small muted">(בטיפול)</span>' : ''}</label>`).join('')}</div>` : ''}
       <p class="small muted" style="margin:10px 0 4px">זה מה שהוא ישמע:</p><div style="background:var(--surface-2);border-radius:8px;padding:12px;white-space:pre-wrap">${esc(d.preview.text)}</div>
       ${d.preview.queued ? '<p class="small" style="color:var(--warn);margin:8px 0 0">כבר יש לו הודעה שממתינה לשליחה.</p>' : ''}</div>` : ''}
     <div class="card"><h2>התיקים שלו – עריכה מהירה (${d.cases.length})</h2><div class="table-wrap"><table><thead><tr><th>סוג קובץ</th><th class="num">סכום</th><th>סטטוס</th><th>מטפל</th><th>מעקב הבא</th><th>פעולות</th></tr></thead><tbody>
@@ -2394,12 +2439,17 @@ async function renderPerson(id) {
     m.querySelector('#ok').onclick = async () => { try { await api('PUT', `/api/contacts/${ct.id}`, formData(m)); m.remove(); toast('נשמר'); reloadP(); } catch (err) { toast(err.message, true); } };
   };
   const ph2 = document.getElementById('pHear'); if (ph2) ph2.onclick = () => hearOnMyPhone(id);
+  document.querySelectorAll('[data-vpick]').forEach((cb) => (cb.onchange = () => {
+    const sel = [...document.querySelectorAll('[data-vpick]')].filter((x) => x.checked).map((x) => +x.dataset.vpick);
+    if (!sel.length) { cb.checked = true; return toast('צריך לבחור לפחות סוג אחד', true); }
+    state.personPick[id] = sel; renderPerson(id);
+  }));
   const ps = document.getElementById('pSend');
   if (ps) ps.addEventListener('click', async () => {
     if (!confirm(`לשלוח ל${ct.full_name} הודעה קולית אחת על ${d.preview.count} הוראות?`)) return;
     ps.disabled = true;
     const g = await warmGate({ contact_id: id }); if (!g) { ps.disabled = false; return; }
-    try { const r = await api('POST', `/api/people/${id}/voice`, g); toast(r.window ? r.window.label : 'ההודעה נשלחה'); renderPerson(id); } catch (e) { ps.disabled = false; }
+    try { const r = await api('POST', `/api/people/${id}/voice`, { ...g, case_ids: d.preview.caseIds }); toast(r.window ? r.window.label : 'ההודעה נשלחה'); renderPerson(id); } catch (e) { ps.disabled = false; }
   });
 }
 
@@ -2468,7 +2518,9 @@ async function renderHealth() {
         <div class="field"><label>באיזו שעה</label>${opt('backup_offsite_hour', hours, '2')}</div>
         <div class="field"><label>מייל לגיבוי</label><input type="email" name="backup_email" value="${esc(S.backup_email || '')}" placeholder="${esc(d.owner || 'המייל של המנהל')}" dir="ltr"></div>
       </div>
-      <p class="small muted">בדרייב – נשמר בתיקייה "${esc(d.folder)}" בחשבון של ה-Gmail שמחובר, ונשמרים ${esc(S.backup_keep || '30')} הגיבויים האחרונים. לדרייב ולקובץ המצורף צריך את הקוד המעודכן של Gmail (✉️ ניהול מיילים).</p>
+      <div class="field"><label>התיקייה בדרייב (מדביקים את הקישור של התיקייה שפתחת)</label><input type="text" name="backup_drive_folder" value="${esc(S.backup_drive_folder || '')}" placeholder="https://drive.google.com/drive/folders/..." dir="ltr">
+        <div class="small ${S.backup_drive_folder && !d.folderId ? 'overdue' : 'muted'}">${S.backup_drive_folder ? (d.folderId ? '✓ התיקייה זוהתה' : 'הקישור לא נראה כמו קישור לתיקייה – פותחים את התיקייה בדרייב ומעתיקים את הכתובת מלמעלה') : 'אם משאירים ריק – נוצרת לבד תיקייה בשם "' + esc(d.folder) + '"'}</div></div>
+      <p class="small muted">בדרייב – נשמר בחשבון של ה-Gmail שמחובר (התיקייה צריכה להיות של אותו חשבון או משותפת איתו בעריכה), ונשמרים ${esc(S.backup_keep || '30')} הגיבויים האחרונים. לדרייב ולקובץ המצורף צריך את הקוד המעודכן של Gmail (✉️ ניהול מיילים).</p>
       <p class="small">${d.offsite.last ? `✓ נשלח לאחרונה: <b>${fdate(d.offsite.last)}</b>` : 'עוד לא נשלח גיבוי מחוץ לשרת.'}${d.offsite.error ? ` <span class="overdue">· ${esc(d.offsite.error)}</span>` : ''}</p>
       <h3 style="margin-top:14px">🩺 הגדרות הבדיקה</h3>
       <div class="grid3">
@@ -2479,7 +2531,7 @@ async function renderHealth() {
     </form>`));
   bindShell(); bindSetNav();
   document.getElementById('hRun').onclick = async (e) => { e.target.disabled = true; e.target.textContent = 'בודק...'; try { await api('POST', '/api/health/run'); renderHealth(); } catch (err) { toast(err.message, true); e.target.disabled = false; } };
-  document.getElementById('hf').onsubmit = async (e) => { e.preventDefault(); const f = e.target; await api('PUT', '/api/settings', { ...formData(f), _labels: { backup_offsite: 'גיבוי מחוץ לשרת', backup_offsite_hour: 'שעת הגיבוי', backup_email: 'מייל לגיבוי', health_enabled: 'בדיקת תקינות יומית', health_units_min: 'מינימום יחידות' } }); toast('נשמר'); };
+  document.getElementById('hf').onsubmit = async (e) => { e.preventDefault(); const f = e.target; await api('PUT', '/api/settings', { ...formData(f), _labels: { backup_drive_folder: 'תיקיית הגיבוי בדרייב', backup_offsite: 'גיבוי מחוץ לשרת', backup_offsite_hour: 'שעת הגיבוי', backup_email: 'מייל לגיבוי', health_enabled: 'בדיקת תקינות יומית', health_units_min: 'מינימום יחידות' } }); toast('נשמר'); };
   document.getElementById('hSend').onclick = async (e) => { e.target.disabled = true; e.target.textContent = 'שולח...'; try { const r = await api('POST', '/api/backup/offsite'); toast(`הגיבוי נשלח (${r.size})`); renderHealth(); } catch (err) { toast(err.message, true); e.target.disabled = false; e.target.textContent = '☁️ לשלוח גיבוי עכשיו'; } };
 }
 // ---------- 📜 יומן שינויים: מי שינה מה ומתי ----------
