@@ -506,11 +506,13 @@ async function loadTable() {
   if (!rows.length) { el.innerHTML = '<div class="empty">אין תיקים להצגה</div>'; renderBulk(); return; }
   if (caseViewMode() === 'person') return renderPersonTable(el, rows, t);
   const total = rows.reduce((s, r) => s + (caseOpenAmt(r) || 0), 0);
-  el.innerHTML = `<table><thead><tr>
+  const list = applySort(rows, { name: (r) => r.full_name || '', ext: (r) => +r.external_id || r.external_id || '', amt: (r) => caseOpenAmt(r) || 0, type: (r) => srcLabel(r), reason: (r) => r.reasons || r.methods || '',
+    status: (r) => STATUS_ORDER[r.status] ?? 9, who: (r) => r.assignee || '', last: (r) => r.last_action_at || '', next: (r) => r.next_followup_date || '' });
+  el.innerHTML = `${sortNote()}<table><thead><tr>
     <th style="width:32px"><input type="checkbox" id="selAll"></th>
-    <th>שם מלא</th><th>מזהה איש קשר</th><th>טלפון</th><th class="num">סכום כולל</th><th>סוג / סעיף חיוב</th><th>סיבת החזרה</th><th>סטטוס טיפול</th><th>מטפל אחראי</th><th>טיפול אחרון</th><th>מעקב הבא</th><th>פעולות</th>
+    ${sortTh('name', 'שם מלא')}${sortTh('ext', 'מזהה איש קשר')}<th>טלפון</th>${sortTh('amt', 'סכום כולל', 'num')}${sortTh('type', 'סוג / סעיף חיוב')}${sortTh('reason', 'סיבת החזרה')}${sortTh('status', 'סטטוס טיפול')}${sortTh('who', 'מטפל אחראי')}${sortTh('last', 'טיפול אחרון')}${sortTh('next', 'מעקב הבא')}<th>פעולות</th>
   </tr></thead><tbody>
-  ${rows.map((r) => `<tr class="clickable" data-id="${r.id}">
+  ${list.map((r) => `<tr class="clickable" data-id="${r.id}">
     <td onclick="event.stopPropagation()"><input type="checkbox" class="sel" value="${r.id}" ${state.selected.has(r.id) ? 'checked' : ''}></td>
     <td>${can('people') ? `<a href="#/person/${r.contact_id}" onclick="event.stopPropagation()" title="לכרטיס איש הקשר"><strong>${esc(r.full_name || '(ללא שם)')}</strong></a>` : `<strong>${esc(r.full_name || '(ללא שם)')}</strong>`}${r.events_count > 1 ? `<div class="muted small">${r.events_count} חיובים${r.resolved_events && !caseClosed(r) ? ` · ${r.resolved_events} הוסדרו` : ''}</div>` : ''}</td>
     <td class="nowrap">${esc(r.external_id)}</td>
@@ -525,12 +527,49 @@ async function loadTable() {
     <td class="nowrap" onclick="event.stopPropagation()"><button class="btn sm primary" data-call="${r.id}">תיעוד שיחה</button> <button class="btn sm" data-assign="${r.id}" data-cur="${r.assigned_user_id || ''}">שיוך</button></td>
   </tr>`).join('')}</tbody>
   <tfoot><tr><td></td><td colspan="3" class="muted small">${rows.length} תיקים</td><td class="num"><strong>${money(total)}</strong></td><td colspan="7"></td></tr></tfoot></table>`;
+  bindSort(el);
   el.querySelectorAll('tr.clickable').forEach((tr) => tr.addEventListener('click', () => { location.hash = '#/case/' + tr.dataset.id; }));
   el.querySelectorAll('[data-assign]').forEach((b) => b.addEventListener('click', () => assignDialog([+b.dataset.assign], b.dataset.cur)));
   el.querySelectorAll('[data-call]').forEach((b) => b.addEventListener('click', () => { const r = rows.find((x) => x.id === +b.dataset.call); outcomeDialog(r, loadTable); }));
   el.querySelectorAll('.sel').forEach((c) => c.addEventListener('change', () => { c.checked ? state.selected.add(+c.value) : state.selected.delete(+c.value); renderBulk(); }));
   document.getElementById('selAll').onchange = (e) => { el.querySelectorAll('.sel').forEach((c) => { c.checked = e.target.checked; c.checked ? state.selected.add(+c.value) : state.selected.delete(+c.value); }); renderBulk(); };
   renderBulk();
+}
+// ---------- מיון בלחיצה על כותרת עמודה (נשמר לכל עובד בדפדפן) ----------
+function tSort() { try { return JSON.parse(localStorage.getItem('caseSort') || 'null') || { key: '', dir: 1 }; } catch (_) { return { key: '', dir: 1 }; } }
+function sortTh(key, label, cls = '') {
+  const s = tSort(), on = s.key === key;
+  return `<th class="sortable ${on ? 'sorted' : ''} ${cls}" data-sort="${key}" title="לחיצה – מיון לפי ${label.replace(/<[^>]+>/g, '')}">${label}<span class="sarr">${on ? (s.dir > 0 ? '▲' : '▼') : '⇅'}</span></th>`;
+}
+const SORT_DESC_FIRST = ['amt', 'last'];
+function bindSort(el) {
+  el.querySelectorAll('th[data-sort]').forEach((th) => th.addEventListener('click', () => {
+    const s = tSort(), k = th.dataset.sort, first = SORT_DESC_FIRST.includes(k) ? -1 : 1;
+    let n;
+    if (s.key !== k) n = { key: k, dir: first };
+    else if (s.dir === first) n = { key: k, dir: -first };
+    else n = { key: '', dir: 1 }; // לחיצה שלישית – חזרה לסדר הרגיל
+    try { localStorage.setItem('caseSort', JSON.stringify(n)); } catch (_) { /* */ }
+    loadTable();
+  }));
+  const r = el.querySelector('#sortReset'); if (r) r.onclick = () => { try { localStorage.removeItem('caseSort'); } catch (_) { /* */ } loadTable(); };
+}
+const STATUS_ORDER = { new: 0, in_progress: 1, waiting: 2, resolved: 3, unresolvable: 4 };
+const SORT_LABEL = { name: 'שם (א׳–ב׳)', ext: 'מזהה', amt: 'סכום', type: 'סוג', reason: 'סיבת החזרה', status: 'סטטוס', who: 'מטפל', last: 'טיפול אחרון', next: 'מעקב הבא', voice: 'הודעה קולית' };
+function applySort(list, get) {
+  const s = tSort(); if (!s.key || !get[s.key]) return list;
+  const g = get[s.key];
+  return list.map((x, i) => [x, g(x), i]).sort((a, b) => {
+    const A = a[1], B = b[1];
+    const ea = A === '' || A == null, eb = B === '' || B == null;
+    if (ea || eb) return ea && eb ? a[2] - b[2] : ea ? 1 : -1; // ריקים תמיד בסוף
+    const c = typeof A === 'number' && typeof B === 'number' ? A - B : String(A).localeCompare(String(B), 'he', { numeric: true });
+    return c ? c * s.dir : a[2] - b[2];
+  }).map((x) => x[0]);
+}
+function sortNote() {
+  const s = tSort(); if (!s.key) return '';
+  return `<div class="sort-note">ממוין לפי <b>${SORT_LABEL[s.key] || ''}</b> ${s.dir > 0 ? (s.key === 'amt' ? '(מהקטן לגדול)' : '(עולה)') : (s.key === 'amt' ? '(מהגדול לקטן)' : '(יורד)')} · <button type="button" class="linkbtn" id="sortReset">חזרה לסדר הרגיל (לפי דחיפות)</button></div>`;
 }
 // ---------- מסך התיקים "לפי אדם": שורה אחת לכל אדם, ותגית צבעונית לכל סוג ----------
 const TYPE_COLORS = ['#2563eb', '#7c3aed', '#0d9488', '#d97706', '#db2777', '#4b5563'];
@@ -554,14 +593,18 @@ function renderPersonTable(el, rows, t) {
     p.cases.push(r);
   }
   const total = rows.reduce((s, r) => s + (caseOpenAmt(r) || 0), 0);
+  const pAmt = (p) => p.cases.reduce((s, r) => s + (caseOpenAmt(r) || 0), 0);
+  const sorted = applySort(people, { name: (p) => p.cases[0].full_name || '', ext: (p) => +p.cases[0].external_id || p.cases[0].external_id || '', amt: pAmt, type: (p) => p.cases.map((r) => r.source_name || '').join(', '),
+    reason: (p) => p.cases[0].reasons || p.cases[0].methods || '', voice: (p) => Math.max(...p.cases.map((r) => r.voice_count || 0)), who: (p) => [...new Set(p.cases.map((r) => r.assignee).filter(Boolean))].join(' · '),
+    last: (p) => p.cases.map((r) => r.last_action_at || '').sort().pop(), next: (p) => p.cases.map((r) => r.next_followup_date).filter(Boolean).sort()[0] || '' });
   const isSel = (p) => p.cases.every((r) => state.selected.has(r.id));
   const lastVoice = (p) => p.cases.filter((r) => r.voice_count).sort((a, b) => String(b.last_voice || '').split('|')[1]?.localeCompare(String(a.last_voice || '').split('|')[1] || '') || 0)[0];
   const chip = (r) => `<button type="button" class="tchip2" style="--tc:${typeColor(r)}" data-chip="${r.id}" title="לחיצה: אפשרויות על ${esc(r.source_name || 'התיק')} בלבד"><i></i>${esc(r.source_name || srcLabel(r) || 'תיק')} <b>${r.source_kind === 'payment_methods' && !r.total_amount ? '' : money(caseOpenAmt(r))}</b>${badge(r.status)}<span class="caret">▾</span></button>`;
-  el.innerHTML = `<table class="ptable"><thead><tr>
+  el.innerHTML = `${sortNote()}<table class="ptable"><thead><tr>
     <th style="width:32px"><input type="checkbox" id="selAll"></th>
-    <th>שם מלא</th><th>מזהה איש קשר</th><th>טלפון</th><th class="num">סכום פתוח</th><th title="לחיצה על סוג פותחת אפשרויות עליו בלבד – כמו צינתוק רק על הסוג הזה">סוג <span class="muted small">(לחיצה = אפשרויות)</span></th><th>סיבת החזרה</th><th>הודעה קולית</th><th>מטפל אחראי</th><th>טיפול אחרון</th><th>מעקב הבא</th><th>פעולות</th>
+    ${sortTh('name', 'שם מלא')}${sortTh('ext', 'מזהה איש קשר')}<th>טלפון</th>${sortTh('amt', 'סכום פתוח', 'num')}${sortTh('type', 'סוג <span class="muted small">(לחיצה על תגית = אפשרויות)</span>')}${sortTh('reason', 'סיבת החזרה')}${sortTh('voice', 'הודעה קולית')}${sortTh('who', 'מטפל אחראי')}${sortTh('last', 'טיפול אחרון')}${sortTh('next', 'מעקב הבא')}<th>פעולות</th>
   </tr></thead><tbody>
-  ${people.map((p) => {
+  ${sorted.map((p) => {
     const r0 = p.cases[0], cs = p.cases;
     const amt = cs.reduce((s, r) => s + (caseOpenAmt(r) || 0), 0);
     const evs = cs.reduce((s, r) => s + (r.events_count || 0), 0);
@@ -590,6 +633,7 @@ function renderPersonTable(el, rows, t) {
   const pOf = (id) => byId.get(+id);
   const rOf = (id) => rows.find((x) => x.id === +id);
   el.querySelectorAll('tr.clickable').forEach((tr) => tr.addEventListener('click', () => { location.hash = '#/case/' + tr.dataset.id; }));
+  bindSort(el);
   el.querySelectorAll('[data-chip]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); chipMenu(b, rOf(b.dataset.chip), pOf(rOf(b.dataset.chip).contact_id)); }));
   el.querySelectorAll('[data-pcall]').forEach((b) => b.addEventListener('click', () => { const p = pOf(b.dataset.pcall); pickCase(p.cases, 'על איזה סוג לתעד את השיחה?', (r) => outcomeDialog(r, loadTable)); }));
   el.querySelectorAll('[data-passign]').forEach((b) => b.addEventListener('click', () => { const cs = pOf(b.dataset.passign).cases; const cur = [...new Set(cs.map((r) => r.assigned_user_id || ''))]; assignDialog(cs.map((r) => r.id), cur.length === 1 ? cur[0] : ''); }));
