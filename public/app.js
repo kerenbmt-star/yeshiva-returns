@@ -358,7 +358,7 @@ async function renderDashboard() {
         ${state.users.map((u) => `<option value="${u.id}" ${String(u.id) === state.assignee ? 'selected' : ''}>${esc(u.full_name)}</option>`).join('')}</select>
       <select id="fVoice" class="inline-select"><option value="">הודעה קולית – הכל</option><option value="none" ${state.voice === 'none' ? 'selected' : ''}>📵 עוד לא נשלחה הודעה</option><option value="sent" ${state.voice === 'sent' ? 'selected' : ''}>📞 כבר נשלחה הודעה</option><option value="unreached" ${state.voice === 'unreached' ? 'selected' : ''}>🔕 לא ענה וגם לא התקשר חזרה</option><option value="answered" ${state.voice === 'answered' ? 'selected' : ''}>✅ ענה לשיחה</option><option value="called_back" ${state.voice === 'called_back' ? 'selected' : ''}>↩️ התקשר חזרה בעצמו</option><option value="left" ${state.voice === 'left' ? 'selected' : ''}>🎙️ השאיר הודעה</option><option value="left_open" ${state.voice === 'left_open' ? 'selected' : ''}>🎙️ השאיר הודעה – ממתין לטיפול</option></select>
       <input type="search" class="search" id="q" placeholder="חיפוש: שם, מזהה או טלפון" value="${esc(state.q)}">
-      ${densityToggle()}
+      ${caseViewToggle()}${densityToggle()}
     </div>
     <div id="bulk"></div>
     <div class="table-wrap" id="tbl"><div class="empty">טוען…</div></div>`);
@@ -502,6 +502,7 @@ async function loadTable() {
   const el = document.getElementById('tbl');
   if (!el) return;
   if (!rows.length) { el.innerHTML = '<div class="empty">אין תיקים להצגה</div>'; renderBulk(); return; }
+  if (caseViewMode() === 'person') return renderPersonTable(el, rows, t);
   const total = rows.reduce((s, r) => s + (caseOpenAmt(r) || 0), 0);
   el.innerHTML = `<table><thead><tr>
     <th style="width:32px"><input type="checkbox" id="selAll"></th>
@@ -528,6 +529,129 @@ async function loadTable() {
   el.querySelectorAll('.sel').forEach((c) => c.addEventListener('change', () => { c.checked ? state.selected.add(+c.value) : state.selected.delete(+c.value); renderBulk(); }));
   document.getElementById('selAll').onchange = (e) => { el.querySelectorAll('.sel').forEach((c) => { c.checked = e.target.checked; c.checked ? state.selected.add(+c.value) : state.selected.delete(+c.value); }); renderBulk(); };
   renderBulk();
+}
+// ---------- מסך התיקים "לפי אדם": שורה אחת לכל אדם, ותגית צבעונית לכל סוג ----------
+const TYPE_COLORS = ['#2563eb', '#7c3aed', '#0d9488', '#d97706', '#db2777', '#4b5563'];
+function caseViewMode() { try { return localStorage.getItem('caseView') === 'case' ? 'case' : 'person'; } catch (_) { return 'person'; } }
+function caseViewToggle() {
+  const m = caseViewMode();
+  return `<span class="dens-seg cview-seg" title="איך להציג את הרשימה"><button type="button" data-cview="person" class="${m === 'person' ? 'on' : ''}">👤 לפי אדם</button><button type="button" data-cview="case" class="${m === 'case' ? 'on' : ''}">🗂️ לפי תיק</button></span>`;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-cview]'); if (!b) return;
+  try { localStorage.setItem('caseView', b.dataset.cview); } catch (_) { /* */ }
+  document.querySelectorAll('[data-cview]').forEach((x) => x.classList.toggle('on', x.dataset.cview === b.dataset.cview));
+  loadTable();
+});
+function typeColor(r) { const i = state.sources.findIndex((x) => x.id === r.source_id); return TYPE_COLORS[(i < 0 ? 0 : i) % TYPE_COLORS.length]; }
+function renderPersonTable(el, rows, t) {
+  const people = [], byId = new Map();
+  for (const r of rows) {
+    let p = byId.get(r.contact_id);
+    if (!p) { p = { id: r.contact_id, cases: [] }; byId.set(r.contact_id, p); people.push(p); }
+    p.cases.push(r);
+  }
+  const total = rows.reduce((s, r) => s + (caseOpenAmt(r) || 0), 0);
+  const isSel = (p) => p.cases.every((r) => state.selected.has(r.id));
+  const lastVoice = (p) => p.cases.filter((r) => r.voice_count).sort((a, b) => String(b.last_voice || '').split('|')[1]?.localeCompare(String(a.last_voice || '').split('|')[1] || '') || 0)[0];
+  const chip = (r) => `<button type="button" class="tchip2" style="--tc:${typeColor(r)}" data-chip="${r.id}" title="לחיצה: אפשרויות על ${esc(r.source_name || 'התיק')} בלבד"><i></i>${esc(r.source_name || srcLabel(r) || 'תיק')} <b>${r.source_kind === 'payment_methods' && !r.total_amount ? '' : money(caseOpenAmt(r))}</b>${badge(r.status)}<span class="caret">▾</span></button>`;
+  el.innerHTML = `<table class="ptable"><thead><tr>
+    <th style="width:32px"><input type="checkbox" id="selAll"></th>
+    <th>שם מלא</th><th>מזהה איש קשר</th><th>טלפון</th><th class="num">סכום פתוח</th><th title="לחיצה על סוג פותחת אפשרויות עליו בלבד – כמו צינתוק רק על הסוג הזה">סוג <span class="muted small">(לחיצה = אפשרויות)</span></th><th>סיבת החזרה</th><th>הודעה קולית</th><th>מטפל אחראי</th><th>טיפול אחרון</th><th>מעקב הבא</th><th>פעולות</th>
+  </tr></thead><tbody>
+  ${people.map((p) => {
+    const r0 = p.cases[0], cs = p.cases;
+    const amt = cs.reduce((s, r) => s + (caseOpenAmt(r) || 0), 0);
+    const evs = cs.reduce((s, r) => s + (r.events_count || 0), 0);
+    const who = [...new Set(cs.map((r) => r.assignee).filter(Boolean))];
+    const reasons = [...new Set(cs.flatMap((r) => String(r.reasons || r.methods || '').split(/\s*,\s*/)).filter(Boolean))].join(', ');
+    const last = cs.map((r) => r.last_action_at || '').sort().pop();
+    const open = cs.filter((r) => !caseClosed(r) && r.next_followup_date).map((r) => r.next_followup_date).sort()[0];
+    const nf = open || cs.map((r) => r.next_followup_date).filter(Boolean).sort()[0];
+    const lv = lastVoice(p);
+    return `<tr class="clickable" data-id="${r0.id}">
+    <td onclick="event.stopPropagation()"><input type="checkbox" class="psel" value="${cs.map((r) => r.id).join(',')}" ${isSel(p) ? 'checked' : ''}></td>
+    <td class="pname">${can('people') ? `<a href="#/person/${p.id}" onclick="event.stopPropagation()" title="לכרטיס איש הקשר"><strong>${esc(r0.full_name || '(ללא שם)')}</strong></a>` : `<strong>${esc(r0.full_name || '(ללא שם)')}</strong>`}${evs > 1 ? `<div class="muted small">${evs} חיובים${cs.length > 1 ? ` · ${cs.length} סוגים` : ''}</div>` : ''}</td>
+    <td class="nowrap">${esc(r0.external_id)}</td>
+    <td class="nowrap">${phone(r0.phone1 || r0.phone2 || r0.phone3)}</td>
+    <td class="num"><strong>${money(amt)}</strong></td>
+    <td class="chips" onclick="event.stopPropagation()">${cs.map(chip).join('')}</td>
+    <td><div class="reasons" title="${esc(reasons)}">${esc(reasons)}</div></td>
+    <td>${lv ? voiceTag(lv) : voiceTag(r0)}</td>
+    <td class="nowrap">${who.length ? esc(who.join(' · ')) : '<span class="muted">—</span>'}</td>
+    <td class="nowrap small">${last ? fdate(last.slice(0, 10)) : '<span class="muted">—</span>'}</td>
+    <td class="nowrap small ${open && open <= t ? 'overdue' : ''}">${nf ? fdate(nf) : '<span class="muted">—</span>'}</td>
+    <td class="nowrap" onclick="event.stopPropagation()"><button class="btn sm primary" data-pcall="${p.id}">תיעוד שיחה</button> <button class="btn sm" data-passign="${p.id}">שיוך</button></td>
+  </tr>`;
+  }).join('')}</tbody>
+  <tfoot><tr><td></td><td colspan="3" class="muted small">${people.length} אנשים · ${rows.length} תיקים</td><td class="num"><strong>${money(total)}</strong></td><td colspan="7"></td></tr></tfoot></table>`;
+  const pOf = (id) => byId.get(+id);
+  const rOf = (id) => rows.find((x) => x.id === +id);
+  el.querySelectorAll('tr.clickable').forEach((tr) => tr.addEventListener('click', () => { location.hash = '#/case/' + tr.dataset.id; }));
+  el.querySelectorAll('[data-chip]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); chipMenu(b, rOf(b.dataset.chip), pOf(rOf(b.dataset.chip).contact_id)); }));
+  el.querySelectorAll('[data-pcall]').forEach((b) => b.addEventListener('click', () => { const p = pOf(b.dataset.pcall); pickCase(p.cases, 'על איזה סוג לתעד את השיחה?', (r) => outcomeDialog(r, loadTable)); }));
+  el.querySelectorAll('[data-passign]').forEach((b) => b.addEventListener('click', () => { const cs = pOf(b.dataset.passign).cases; const cur = [...new Set(cs.map((r) => r.assigned_user_id || ''))]; assignDialog(cs.map((r) => r.id), cur.length === 1 ? cur[0] : ''); }));
+  const ids = (c) => c.value.split(',').map(Number);
+  el.querySelectorAll('.psel').forEach((c) => c.addEventListener('change', () => { ids(c).forEach((i) => (c.checked ? state.selected.add(i) : state.selected.delete(i))); renderBulk(); }));
+  document.getElementById('selAll').onchange = (e) => { el.querySelectorAll('.psel').forEach((c) => { c.checked = e.target.checked; ids(c).forEach((i) => (c.checked ? state.selected.add(i) : state.selected.delete(i))); }); renderBulk(); };
+  renderBulk();
+}
+// בחירת סוג כשלאדם יש כמה תיקים (לאדם עם תיק אחד – ישר)
+function pickCase(cases, title, go) {
+  if (cases.length === 1) return go(cases[0]);
+  const m = modal(`<h2>${esc(title)}</h2><div class="pick-list">${cases.map((r) => `<button type="button" class="tchip2 big" style="--tc:${typeColor(r)}" data-pk="${r.id}"><i></i>${esc(r.source_name || 'תיק')} <b>${money(caseOpenAmt(r))}</b>${badge(r.status)}</button>`).join('')}</div>
+    <div class="modal-actions"><button class="btn" data-close>ביטול</button></div>`);
+  m.querySelectorAll('[data-pk]').forEach((b) => (b.onclick = () => { m.remove(); go(cases.find((r) => r.id === +b.dataset.pk)); }));
+}
+// תפריט קטן שנפתח בלחיצה על תגית של סוג
+function chipMenu(anchor, r, p) {
+  document.querySelectorAll('.chip-menu').forEach((x) => x.remove());
+  const name = r.source_name || 'התיק הזה';
+  const others = p.cases.filter((x) => x.id !== r.id && !caseClosed(x));
+  const canSend = can('send_voice') && !caseClosed(r) && (r.phone1 || r.phone2 || r.phone3);
+  const menu = document.createElement('div'); menu.className = 'chip-menu';
+  menu.style.setProperty('--tc', typeColor(r));
+  menu.innerHTML = `<div class="cm-head"><i></i>${esc(name)} · ${money(caseOpenAmt(r))} ${badge(r.status)}</div>
+    ${canSend ? `<button type="button" data-a="voice">📞 שליחת צינתוק רק על ${esc(name)}</button>` : (can('send_voice') && !caseClosed(r) ? '<div class="cm-note">אין טלפון – אי אפשר לשלוח צינתוק</div>' : '')}
+    <button type="button" data-a="open">📂 פתיחת התיק</button>
+    <button type="button" data-a="call">📝 תיעוד שיחה על ${esc(name)}</button>
+    ${can('assign') ? `<button type="button" data-a="assign">👤 שיוך ${esc(name)} לעובד</button>` : ''}
+    ${others.length && canSend ? `<div class="cm-note">בצינתוק הזה <b>לא</b> יוזכרו: ${others.map((x) => esc(x.source_name || 'תיק')).join(', ')}</div>` : ''}`;
+  document.body.appendChild(menu);
+  const a = anchor.getBoundingClientRect();
+  const w = menu.offsetWidth, h = menu.offsetHeight;
+  let left = a.right - w; if (left < 8) left = 8; if (left + w > innerWidth - 8) left = innerWidth - w - 8;
+  let top = a.bottom + 4; if (top + h > innerHeight - 8) top = Math.max(8, a.top - h - 4);
+  menu.style.left = left + scrollX + 'px'; menu.style.top = top + scrollY + 'px';
+  const close = () => { menu.remove(); document.removeEventListener('click', outside, true); };
+  const outside = (e) => { if (!menu.contains(e.target) && e.target !== anchor && !anchor.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener('click', outside, true));
+  menu.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => {
+    close();
+    const act = b.dataset.a;
+    if (act === 'open') location.hash = '#/case/' + r.id;
+    else if (act === 'call') outcomeDialog(r, loadTable);
+    else if (act === 'assign') assignDialog([r.id], r.assigned_user_id || '');
+    else if (act === 'voice') sendOneType(r, others);
+  }));
+}
+function sendOneType(r, others) {
+  const name = r.source_name || 'התיק הזה';
+  const m = modal(`<h2>📞 צינתוק רק על ${esc(name)}</h2>
+    <p><b>${esc(r.full_name || '')}</b> ישמע הודעה על <b>${esc(name)}</b> בלבד – ${money(caseOpenAmt(r))}.</p>
+    ${others.length ? `<div class="notice info">לא יוזכרו בשיחה: ${others.map((x) => `${esc(x.source_name || 'תיק')} (${money(caseOpenAmt(x))})`).join(', ')}</div>` : ''}
+    <p class="small muted">עלות: עד יחידה אחת. השיחות יוצאות בימים א'–ה' 9:00–20:00; מחוץ לשעות – ביום העבודה הבא. מי שכבר מחכה לשיחה – ידולג.</p>
+    <div class="modal-actions"><button class="btn primary" id="ok">אישור ושליחה</button><button class="btn" data-close>ביטול</button></div>`);
+  m.querySelector('#ok').onclick = async (ev) => {
+    ev.target.disabled = true;
+    try {
+      const g = await warmGate({ case_ids: [r.id] }); if (!g) { ev.target.disabled = false; return; }
+      const x = await api('POST', '/api/voice/cases', { case_ids: [r.id], only_selected: true, ...g });
+      m.remove();
+      toast(x.queued ? `הצינתוק על ${name} – ${x.window.label}` : (x.noPhone ? 'אין טלפון לאדם הזה' : 'לא נשלח – כבר מחכה לו שיחה, או שהתיק סגור'), !x.queued);
+      loadTable();
+    } catch (e) { ev.target.disabled = false; toast(e.message, true); }
+  };
 }
 function renderBulk() {
   const el = document.getElementById('bulk');

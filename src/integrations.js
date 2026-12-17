@@ -31,7 +31,7 @@ function gasError(status, t) {
     const m = txt.match(/(Exception:[^]*?|Error:[^]*?|Authorization[^]*?|You do not have permission[^]*?|שגיאה[^]*?)(\(line \d+[^)]*\)|$)/i);
     msg = (m ? m[1] : txt).trim().slice(0, 220) || 'דף שגיאה של גוגל';
   }
-  if (/no item with the given id|could not be found|access denied/i.test(msg)) return 'הסקריפט לא מוצא את תיקיית הגיבוי בדרייב – צריך שהתיקייה תהיה בחשבון ה-Gmail שמחובר (או משותפת איתו בעריכה), ושהקישור נכון. (גוגל: ' + msg.slice(0, 120) + ')';
+  if (/no item with the given id|could not be found|access denied/i.test(msg)) return 'גוגל לא נותן לסקריפט להיכנס לתיקייה שבקישור. התיקייה צריכה להיות בחשבון ה-Gmail שמחובר למערכת (זה שהתקין את הסקריפט), או משותפת איתו כ"עורך". פתרון קל: למחוק את הקישור ולשמור – המערכת תיצור לבד תיקייה בשם "גיבויים – מערכת החזרות" בדרייב של החשבון המחובר.';
   if (/script function not found/i.test(msg)) return 'הקוד בסקריפט לא שלם – צריך להדביק את כל הקוד המעודכן מ"ניהול מיילים" ואז: פריסה ← ניהול פריסות ← ✏️ ← גרסה חדשה ← פריסה.';
   if (/permission|authoriz|הרשאה|auth\/drive|scopes?/i.test(msg)) return 'צריך לאשר לסקריפט גישה לדרייב (פעם אחת): ב-script.google.com בוחרים למעלה את הפונקציה authorize ← ▶ הפעלה (Run) ← מאשרים. אחר כך: פריסה ← ניהול פריסות ← ✏️ ← גרסה חדשה ← פריסה. (גוגל: ' + msg.slice(0, 120) + ')';
   if (/^bad secret/.test(msg)) return 'הסקריפט לא מזהה את המערכת – צריך להדביק שוב את הקוד המעודכן מ"ניהול מיילים" (הקוד כולל קוד סודי).';
