@@ -166,7 +166,9 @@ function shell(active, content) {
   const icons = state.tabIcons || {};
   const unread = state.stats ? state.stats.unread : 0;
   const blk = state.sendBlock && state.sendBlock.blocked ? `<div class="notice warn" style="margin:0;border-radius:0;text-align:center">🕯️ ${esc(state.sendBlock.reason)} – שיחות לא יוצאות עכשיו. הן מחכות בתור וייצאו אוטומטית אחרי ${esc(state.sendBlock.reason)}, בחלון השליחה הבא.</div>` : '';
-  return `${blk}
+  const mailOff = isAdmin() && state.prefs && state.prefs.emailOff && !location.hash.startsWith('#/settings/mail')
+    ? '<div class="notice err" style="margin:0;border-radius:0;text-align:center">✉️ <b>שליחת המיילים כבויה</b> – לא יוצאים מיילים (גם לא על הודעות קוליות). <a href="#/settings/mail">להפעלה: ניהול מיילים ← "שליחת מייל בדיקה"</a></div>' : '';
+  return `${blk}${mailOff}
   <header class="topbar">
     <a class="brand" href="#/" title="לדף הבית" style="color:inherit">${esc(state.orgName)}<small>${state.heb ? `<b class="heb-d">${esc(state.heb.date)}</b>${[state.heb.parsha, state.heb.holiday].filter(Boolean).map((x) => ' · ' + esc(x)).join('')}` : `${state.hebToday ? esc(state.hebToday) + ' · ' : ''}ניהול החזרות הוראות קבע`}</small></a>
     <nav class="nav">${nav.map(([h, l, k]) => `<a href="${h}" class="${active === k ? 'active' : ''}">${icons[k] ? `<span class="tab-ic">${esc(icons[k])}</span> ` : useIcons() ? svgIc(k) : ''}${l}</a>`).join('')}</nav>
@@ -540,11 +542,11 @@ document.addEventListener('change', (e) => {
   const box = e.target.closest('.card'); const h = box.querySelector('[name=sort_columns]');
   h.value = [...box.querySelectorAll('.sc-col:checked')].map((c) => c.value).join(',') || 'none';
   h.dispatchEvent(new Event('change', { bubbles: true }));
-  if (state.me && state.me.prefs) state.me.prefs.sortCols = h.value || 'none';
+  if (state.prefs) state.prefs.sortCols = h.value || 'none';
 });
 // ---------- מיון בלחיצה על כותרת עמודה (נשמר לכל עובד בדפדפן) ----------
 const SORT_DEFAULT_COLS = 'name,amt,next';
-const sortCols = () => String((state.me && state.me.prefs && state.me.prefs.sortCols) || SORT_DEFAULT_COLS).split(',').filter((x) => x && x !== 'none');
+const sortCols = () => String((state.prefs && state.prefs.sortCols) || SORT_DEFAULT_COLS).split(',').filter((x) => x && x !== 'none');
 function tSort() { let v; try { v = JSON.parse(localStorage.getItem('caseSort') || 'null'); } catch (_) { v = null; } return v && v.key && sortCols().includes(v.key) ? v : { key: '', dir: 1 }; }
 function sortTh(key, label, cls = '') {
   if (!sortCols().includes(key)) return `<th class="${cls}">${label}</th>`;
@@ -1564,7 +1566,7 @@ async function renderSettings() {
     if (m) { m.addEventListener('change', tog); tog(); }
     form.querySelectorAll('[data-rt]').forEach((b) => (b.onclick = () => { form.querySelector('[name=retry_time]').value = b.dataset.rt; })); }
   if (document.getElementById('testMail')) document.getElementById('testMail').onclick = async () => {
-    try { await save(); await api('POST', '/api/settings/test-email', { to: document.getElementById('testTo').value }); toast('מייל הבדיקה נשלח – השליחה הופעלה'); renderSettings(); } catch (err) { toast(err.message, true); }
+    try { await save(); await api('POST', '/api/settings/test-email', { to: document.getElementById('testTo').value }); toast('מייל הבדיקה נשלח – השליחה הופעלה'); if (state.prefs) state.prefs.emailOff = false; renderSettings(); } catch (err) { toast(err.message, true); }
   };
   document.getElementById('ymSetup').onclick = async (e) => {
     e.target.disabled = true;
@@ -1692,37 +1694,19 @@ async function renderMailManager() {
   const design = (k) => S[k] || '';
   const styleCard = (v, l, desc) => `<label class="mm-style"><input type="radio" name="mm_style" data-k="mail_style" value="${v}" ${design('mail_style') === v ? 'checked' : ''}><span><b>${l}</b><small>${desc}</small></span></label>`;
   const script = `function doPost(e) {
-  try { return handle(e); } catch (err) { return out('err: ' + err.message); }
+  try { return handle(e); } catch (err) { return ContentService.createTextOutput('err: ' + err.message); }
 }
-// מחזיר למערכת גם את החשבון שהסקריפט רץ בו – כדי לדעת לאיזה דרייב הגיבוי נכנס
-function me() { try { return Session.getEffectiveUser().getEmail(); } catch (x) { return ''; } }
-function out(t) { return ContentService.createTextOutput(t + '|' + me()); }
-// להרצה פעם אחת מהעורך (▶ הפעלה) – מאשר לסקריפט גישה למייל ולדרייב
-function authorize() { DriveApp.getRootFolder(); MailApp.getRemainingDailyQuota(); Logger.log(me()); }
 function handle(e) {
   var d = JSON.parse(e.postData.contents);
-  if (d.secret !== '${d.gasSecret}') return out('bad secret');
+  if (d.secret !== '${d.gasSecret}') return ContentService.createTextOutput('bad secret');
   var o = { to: d.to, subject: d.subject, body: d.body, name: d.name || '' };
   if (d.html) o.htmlBody = d.html;
   var files = (d.attachments || []).map(function (a) {
     return Utilities.newBlob(Utilities.base64Decode(a.data), a.type, a.name);
   });
-  var note = '';
-  if (d.drive) {
-    var f = null;
-    // אם אין גישה לתיקייה שבקישור – שומרים בתיקייה הקבועה, ומדווחים למערכת
-    if (d.drive.id) { try { f = DriveApp.getFolderById(d.drive.id); f.getName(); } catch (x) { f = null; note = 'fallback'; } }
-    if (!f) { var it = DriveApp.getFoldersByName(d.drive.folder); f = it.hasNext() ? it.next() : DriveApp.createFolder(d.drive.folder); }
-    files.forEach(function (b) { f.createFile(b); });
-    var all = [], fi = f.getFiles();
-    while (fi.hasNext()) all.push(fi.next());
-    all.sort(function (a, b) { return b.getDateCreated() - a.getDateCreated(); });
-    all.slice(d.drive.keep || 30).forEach(function (x) { x.setTrashed(true); });
-    if (!d.to) return out('ok-v5|' + note);
-  }
   if (files.length) o.attachments = files;
   MailApp.sendEmail(o);
-  return out('ok-v5|' + note);
+  return ContentService.createTextOutput('ok-v5');
 }`;
   const STAT = { sent: ['נשלח', 'pill-ok'], failed: ['נכשל', 'pill-off'], draft: ['ממתין', 'pill-mid'], queued: ['ממתין', 'pill-mid'], muted: ['הושתק – לא נשלח', 'pill-off'] };
   const KINDN = { voicemail: 'הודעה קולית', morning: 'סיכום בוקר', nudge: 'תזכורת צהריים', urgent: 'מועד שיחה', stale: 'לא טופל', new_case: 'תיקים חדשים', callback: 'עבר למשרד', dashboard: 'דשבורד יומי', weekly: 'סיכום שבועי', escalation: 'איחור', worker_alert: 'עובד שלא טיפל', failures: 'תקלות', contact_return: 'לאדם: תיק חדש', contact_reminder: 'לאדם: תזכורת', contact_expiry: 'לאדם: תוקף' };
@@ -1740,7 +1724,7 @@ function handle(e) {
            <span class="nowrap"><input type="number" id="muteN" min="1" max="999" placeholder="מספר" style="width:70px"> <select id="muteU" style="width:auto"><option value="1">שעות</option><option value="24">ימים</option></select> <button type="button" class="btn sm" data-mute="custom">השתק</button></span>`}</div>
       ${testOn ? `<div class="notice warn" style="margin-top:10px"><b>מצב בדיקה פעיל:</b> כל המיילים מגיעים רק אל ${esc(d.adminEmail || 'המנהל')}, ובנושא כתוב למי היו אמורים להגיע. כשהכל נראה טוב – לכבות למטה ב"הגדרות כלליות".</div>` : ''}
       ${d.usersNoEmail.length ? `<p class="small muted" style="margin:8px 0 0">בלי כתובת מייל (לא יקבלו מיילים): ${d.usersNoEmail.map(esc).join(', ')} – אפשר להוסיף במסך <a href="#/users">עובדים</a>.</p>` : ''}
-      ${d.gasV5 !== '1' ? `<div class="notice warn" style="margin-top:10px"><b>צעד אחד אחרון (דקה, פעם אחת):</b> כדי שהמיילים יגיעו <b>מעוצבים ועם קבצים מצורפים</b> (הקלטה, Excel, גיבוי) ושהגיבוי יישמר גם בגוגל דרייב, צריך להחליף את הקוד ב-script.google.com בקוד החדש – ההוראות בכרטיס "חיבור Gmail" למטה. עד אז המיילים נשלחים כטקסט פשוט, בלי קובץ.</div>` : ''}
+      ${d.gasV3 !== '1' ? `<div class="notice warn" style="margin-top:10px"><b>צעד אחד אחרון (דקה, פעם אחת):</b> כדי שהמיילים יגיעו <b>מעוצבים ועם קבצים מצורפים</b> (הקלטה, Excel, גיבוי), צריך להחליף את הקוד ב-script.google.com בקוד החדש – ההוראות בכרטיס "חיבור Gmail" למטה. עד אז המיילים נשלחים כטקסט פשוט, בלי קובץ.</div>` : ''}
     </div>
     <div class="card"><h2>מי מקבל ומתי</h2>
       <p class="small muted">כל שורה – סוג מייל. מדליקים/מכבים במתג, ומשנים מספרים ישר בתוך המשפט. בשבת ובחג לא נשלח כלום (המיילים יוצאים אחרי).</p>
@@ -1796,8 +1780,8 @@ function handle(e) {
     <div class="card"><h2>🔌 חיבור Gmail <span class="badge ${st ? 'pill-ok' : 'pill-off'}">${st ? 'פעיל' : 'לא מחובר'}</span></h2>
       <div class="row"><input type="email" id="mmTest" value="${esc(d.adminEmail || '')}" placeholder="כתובת לבדיקה" style="width:260px"><button type="button" class="btn" id="mmTestBtn">שליחת מייל בדיקה</button>
         ${st ? '<button type="button" class="btn danger" id="mmOff">כיבוי כל המיילים</button>' : ''}</div>
-      <details ${st && d.gasV5 === '1' ? '' : 'open'} style="margin-top:10px"><summary class="small"><b>הוראות התקנה / עדכון הקוד</b>${st ? ' (כבר מחובר ✓)' : ''}</summary>
-        ${st ? `<div class="notice info small" style="margin:8px 0"><b>עדכון הקוד (פעם אחת, דקה):</b> נכנסים לפרויקט ב-<a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> ← מוחקים את הקוד ומדביקים את הקוד החדש למטה ← 💾 ← למעלה בוחרים את הפונקציה <b>authorize</b> ולוחצים <b>▶ הפעלה (Run)</b> ומאשרים את הגישה (פעם אחת) ← <b>פריסה (Deploy) ← ניהול פריסות (Manage deployments)</b> ← ✏️ ← בגרסה (Version) בוחרים <b>גרסה חדשה (New version)</b> ← <b>פריסה</b>. הכתובת נשארת אותה כתובת.</div>` : ''}
+      <details ${st && d.gasV3 === '1' ? '' : 'open'} style="margin-top:10px"><summary class="small"><b>הוראות התקנה / עדכון הקוד</b>${st ? ' (כבר מחובר ✓)' : ''}</summary>
+        ${st ? `<div class="notice info small" style="margin:8px 0"><b>עדכון הקוד (פעם אחת, דקה):</b> נכנסים לפרויקט ב-<a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> ← מוחקים את הקוד ומדביקים את הקוד החדש למטה ← 💾 ← <b>פריסה (Deploy) ← ניהול פריסות (Manage deployments)</b> ← ✏️ ← בגרסה (Version) בוחרים <b>גרסה חדשה (New version)</b> ← <b>פריסה</b>. הכתובת נשארת אותה כתובת.</div>` : ''}
         <ol class="small" style="line-height:1.9">
           <li>נכנסים ל-<a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> עם חשבון ה-Gmail שממנו שולחים. נפתח פרויקט חדש.</li>
           <li>מוחקים את מה שכתוב ומדביקים את הקוד למטה (כפתור "העתקה"). לוחצים 💾.</li>
@@ -1887,7 +1871,7 @@ function handle(e) {
     e.target.disabled = false;
   };
   document.getElementById('mmTestBtn').onclick = async () => {
-    try { await save(); await api('POST', '/api/settings/test-email', { to: document.getElementById('mmTest').value }); toast('מייל הבדיקה נשלח'); renderMailManager(); } catch (err) { toast(err.message, true); }
+    try { await save(); await api('POST', '/api/settings/test-email', { to: document.getElementById('mmTest').value }); toast('מייל הבדיקה נשלח'); if (state.prefs) state.prefs.emailOff = false; renderMailManager(); } catch (err) { toast(err.message, true); }
   };
   const off = document.getElementById('mmOff');
   if (off) off.onclick = async () => { if (!confirm('לכבות את כל המיילים? שום מייל לא יישלח עד שליחת מייל בדיקה מחדש.')) return; try { await api('POST', '/api/settings/disable-email'); toast('המיילים כובו'); renderMailManager(); } catch (err) { toast(err.message, true); } };
@@ -2720,7 +2704,7 @@ async function renderHealth() {
     </form>`));
   bindShell(); bindSetNav();
   document.getElementById('hRun').onclick = async (e) => { e.target.disabled = true; e.target.textContent = 'בודק...'; try { await api('POST', '/api/health/run'); renderHealth(); } catch (err) { toast(err.message, true); e.target.disabled = false; } };
-  document.getElementById('hf').onsubmit = async (e) => { e.preventDefault(); const f = e.target; await api('PUT', '/api/settings', { ...formData(f), _labels: { backup_drive_folder: 'תיקיית הגיבוי בדרייב', backup_offsite: 'גיבוי מחוץ לשרת', backup_offsite_hour: 'שעת הגיבוי', backup_email: 'מייל לגיבוי', health_enabled: 'בדיקת תקינות יומית', health_units_min: 'מינימום יחידות' } }); toast('נשמר'); };
+  document.getElementById('hf').onsubmit = async (e) => { e.preventDefault(); const f = e.target; await api('PUT', '/api/settings', { ...formData(f), _labels: { backup_offsite: 'גיבוי מחוץ לשרת', backup_offsite_hour: 'שעת הגיבוי', backup_email: 'מייל לגיבוי', health_enabled: 'בדיקת תקינות יומית', health_units_min: 'מינימום יחידות' } }); toast('נשמר'); };
 }
 // ---------- 🗄️ גיבויים – מסך פשוט: הכל נשמר לבד, ואפשר להוריד כל גיבוי ----------
 async function renderBackups() {
@@ -2729,8 +2713,8 @@ async function renderBackups() {
   const when = (iso) => { const x = new Date(iso); return `${fdate(iso.slice(0, 10))} · ${x.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}`; };
   const last = d.files[0];
   const fresh = last && Date.now() - new Date(last.at).getTime() < 36 * 3600e3;
-  const drive = ['drive', 'both'].includes(d.mode);
-  const mailOn = ['email', 'both'].includes(d.mode);
+  const on = d.mode !== 'off';
+  const F = { monthly: 'פעם בחודש (בתחילת החודש)', weekly: 'פעם בשבוע', daily: 'כל לילה' };
   $app.innerHTML = shell('settings', settingsFrame('backups', `
     <div class="card bk-hero ${fresh ? 'ok' : 'warn'}">
       <div class="bk-big">${fresh ? '✅' : '⚠️'}</div>
@@ -2738,26 +2722,15 @@ async function renderBackups() {
         <p class="muted" style="margin:4px 0 0">${last ? `הגיבוי האחרון: <b>${when(last.at)}</b>` : 'עוד אין גיבויים'} · כל לילה נשמר גיבוי לבד, ונשמרים ${d.keep} הלילות האחרונים. אין צורך לעשות כלום.</p></div>
       <div class="row bk-act"><button class="btn primary" id="bkNow">💾 גיבוי עכשיו</button></div>
     </div>
-    <div class="card"><h2>📧 עותק ליתר ביטחון</h2>
-      <p class="small muted">חוץ מהגיבוי שבמערכת, אפשר לקבל כל לילה עותק במייל – כך שגם אם יקרה משהו לשרת, שום דבר לא ילך לאיבוד.</p>
+    <div class="card"><h2>📧 עותק במייל ליתר ביטחון</h2>
+      <p class="small muted">חוץ מהגיבוי שבמערכת, אפשר לקבל עותק מלא של המערכת למייל – כך שגם אם יקרה משהו לשרת, שום דבר לא ילך לאיבוד.</p>
       <div class="bk-choice">
-        <label class="bk-opt"><input type="radio" name="bkm" value="email" ${mailOn && !drive ? 'checked' : ''}><span><b>📧 לשלוח לי למייל כל לילה</b><small>${d.email ? `אל ${esc(d.email)}` : 'למייל של המנהל'} · מומלץ</small></span></label>
-        <label class="bk-opt"><input type="radio" name="bkm" value="off" ${d.mode === 'off' ? 'checked' : ''}><span><b>🚫 בלי עותק נוסף</b><small>רק הגיבוי שבמערכת</small></span></label>
-        ${drive ? `<label class="bk-opt"><input type="radio" name="bkm" value="${esc(d.mode)}" checked><span><b>☁️ גוגל דרייב</b><small>מוגדר כרגע (מתקדם)</small></span></label>` : ''}
+        <label class="bk-opt"><input type="radio" name="bkm" value="email" ${on ? 'checked' : ''}><span><b>📧 לשלוח לי עותק במייל</b><small>${d.email ? `אל ${esc(d.email)}` : 'למייל של המנהל'}</small></span></label>
+        <label class="bk-opt"><input type="radio" name="bkm" value="off" ${on ? '' : 'checked'}><span><b>🚫 בלי עותק במייל</b><small>רק הגיבוי שבמערכת</small></span></label>
       </div>
-      ${!d.gas && d.mode !== 'off' ? '<div class="notice warn small">כדי לשלוח במייל צריך חיבור Gmail (✉️ ניהול מיילים).</div>' : ''}
-      <p class="small">${d.offsite.last ? `✓ נשלח לאחרונה: <b>${fdate(d.offsite.last)}</b>` : ''}${d.offsite.error && d.mode !== 'off' ? ` <span class="overdue">· הפעם האחרונה לא הצליחה${drive ? ' (בעיה בדרייב – אפשר פשוט לבחור "למייל")' : ''}</span>` : ''}</p>
-      <details class="small" style="margin-top:6px"><summary class="muted">מתקדם – גוגל דרייב (לא חובה)</summary>
-        <div style="margin-top:8px">
-          <label class="check"><input type="radio" name="bkm" value="drive" ${d.mode === 'drive' ? 'checked' : ''}> רק לדרייב</label>
-          <label class="check"><input type="radio" name="bkm" value="both" ${d.mode === 'both' ? 'checked' : ''}> גם למייל וגם לדרייב</label>
-          <div class="field" style="margin-top:6px"><label>קישור לתיקייה (אפשר להשאיר ריק – תיווצר לבד תיקייה "${esc(d.folder)}")</label><input type="text" id="bkLink" dir="ltr" value="${esc(d.driveLink)}" placeholder="https://drive.google.com/drive/folders/..."></div>
-          ${d.account ? `<p class="muted">הגיבוי נכנס לדרייב של: <b dir="ltr">${esc(d.account)}</b></p>` : ''}
-          ${d.offsite.note ? `<div class="notice warn small">${esc(d.offsite.note)}</div>` : ''}
-          ${d.offsite.error && drive ? `<div class="notice warn small">${esc(d.offsite.error)}</div>` : ''}
-          <button type="button" class="btn sm" id="bkLinkSave">שמירת הקישור</button>
-        </div>
-      </details>
+      ${on ? `<div class="field" style="max-width:320px"><label>כל כמה זמן?</label><select id="bkFreq">${Object.entries(F).map(([k, l]) => `<option value="${k}" ${d.freq === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` : ''}
+      ${on && !d.gas ? '<div class="notice warn small">כדי לשלוח במייל צריך חיבור Gmail (✉️ ניהול מיילים).</div>' : ''}
+      ${on ? `<div class="row"><button type="button" class="btn" id="bkMail">📧 לשלוח לי עותק עכשיו</button><span class="small">${d.offsite.last ? `✓ נשלח לאחרונה: <b>${fdate(d.offsite.last)}</b>` : 'עוד לא נשלח עותק במייל.'}${d.offsite.error ? ` <span class="overdue">· הפעם האחרונה לא הצליחה: ${esc(d.offsite.error)}</span>` : ''}</span></div>` : ''}
     </div>
     <div class="card"><h2>🗂️ הגיבויים השמורים</h2>
       <p class="small muted">כל שורה – העתק מלא של כל המערכת. לשחזור – פונים לתמיכה הטכנית עם התאריך הרצוי.</p>
@@ -2766,9 +2739,11 @@ async function renderBackups() {
       </tbody></table></div>` : '<div class="empty">עוד אין גיבויים – לוחצים "גיבוי עכשיו"</div>'}
     </div>`));
   bindShell(); bindSetNav();
+  const save = async (o, label) => { try { await api('PUT', '/api/settings', { ...o, _labels: label }); toast('נשמר ✓'); renderBackups(); } catch (err) { toast(err.message, true); } };
   document.getElementById('bkNow').onclick = async (e) => { e.target.disabled = true; e.target.textContent = 'מגבה...'; try { await api('POST', '/api/backups/now'); toast('הגיבוי נשמר ✓'); renderBackups(); } catch (err) { toast(err.message, true); e.target.disabled = false; } };
-  document.querySelectorAll('[name=bkm]').forEach((r) => (r.onchange = async () => { try { await api('PUT', '/api/settings', { backup_offsite: r.value, _labels: { backup_offsite: 'עותק גיבוי נוסף' } }); toast('נשמר ✓'); renderBackups(); } catch (err) { toast(err.message, true); } }));
-  document.getElementById('bkLinkSave').onclick = async () => { try { await api('PUT', '/api/settings', { backup_drive_folder: document.getElementById('bkLink').value.trim(), _labels: { backup_drive_folder: 'תיקיית הגיבוי בדרייב' } }); toast('נשמר ✓'); renderBackups(); } catch (err) { toast(err.message, true); } };
+  document.querySelectorAll('[name=bkm]').forEach((r) => (r.onchange = () => save({ backup_offsite: r.value }, { backup_offsite: 'עותק גיבוי במייל' })));
+  const fq = document.getElementById('bkFreq'); if (fq) fq.onchange = () => save({ backup_offsite_freq: fq.value }, { backup_offsite_freq: 'תדירות עותק הגיבוי במייל' });
+  const bm = document.getElementById('bkMail'); if (bm) bm.onclick = async () => { bm.disabled = true; bm.textContent = 'שולח...'; try { const r = await api('POST', '/api/backup/offsite'); toast(`העותק נשלח למייל ✓ (${r.size})`); renderBackups(); } catch (err) { toast(err.message, true); bm.disabled = false; bm.textContent = '📧 לשלוח לי עותק עכשיו'; } };
 }
 // ---------- 📜 יומן שינויים: מי שינה מה ומתי ----------
 async function renderAudit() {

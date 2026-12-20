@@ -1,27 +1,33 @@
-// בדיקת תקינות יומית + גיבוי יומי מחוץ לשרת (במייל ו/או לתיקייה בגוגל דרייב דרך סקריפט ה-Gmail)
+// בדיקת תקינות יומית + עותק גיבוי במייל (יומי / שבועי / חודשי) דרך סקריפט ה-Gmail
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const { db, getSetting, setSetting, now, today, DATA_DIR } = require('./db');
 
 const BACKUP_DIR = () => path.join(DATA_DIR || process.env.DATA_DIR || path.join(__dirname, '..', 'data'), 'backups');
-const DRIVE_FOLDER = 'גיבויים – מערכת החזרות';
 const ownerEmail = () => {
   const s = (getSetting('backup_email') || '').trim();
   if (s) return s;
   const a = db.prepare("SELECT email FROM users WHERE role = 'admin' AND active = 1 AND email IS NOT NULL AND email <> '' ORDER BY id LIMIT 1").get();
   return a ? a.email : '';
 };
-// תיקייה שפתחו בדרייב: מדביקים את הקישור שלה (או רק את המזהה)
-const driveFolderId = () => { const v = String(getSetting('backup_drive_folder') || '').trim(); const m = v.match(/folders\/([\w-]{10,})/) || v.match(/[?&]id=([\w-]{10,})/) || v.match(/^([\w-]{20,})$/); return m ? m[1] : ''; };
-const mode = () => getSetting('backup_offsite') || 'email'; // off | email | drive | both
-
+const mode = () => (getSetting('backup_offsite') === 'off' ? 'off' : 'email'); // off | email (דרייב הוסר)
+const freq = () => ({ daily: 'daily', weekly: 'weekly' })[getSetting('backup_offsite_freq')] || 'monthly'; // ברירת מחדל: פעם בחודש
+const FREQ_NAME = { daily: 'יומי', weekly: 'שבועי', monthly: 'חודשי' };
+// האם הגיע הזמן לשלוח עותק (לפי התדירות שנבחרה)
+function isDue(last, t) {
+  if (!last) return true;
+  const f = freq();
+  if (f === 'daily') return last !== t;
+  if (f === 'weekly') return (new Date(t) - new Date(last)) / 864e5 >= 7;
+  return last.slice(0, 7) !== t.slice(0, 7); // חודשי – פעם בחודש, מתחילת החודש
+}
 // ---------- גיבוי מחוץ לשרת ----------
 async function offsiteBackup({ force = false } = {}) {
   const m = mode();
   if (m === 'off' && !force) return { skipped: 'off' };
   const t = today();
-  if (!force && getSetting('backup_offsite_last') === t) return { skipped: 'done_today' };
+  if (!force && !isDue(getSetting('backup_offsite_last') || '', t)) return { skipped: 'not_due' };
   if (!force && new Date().getHours() < (parseInt(getSetting('backup_offsite_hour') || '2', 10) || 0)) return { skipped: 'not_yet' };
   if (!force && getSetting('mail_shabbat') !== '0' && require('./calendar').status().blocked) return { skipped: 'shabbat' };
   if ((getSetting('email_provider') || '') !== 'gas' || !getSetting('gas_url')) { const m0 = 'צריך חיבור Gmail (✉️ ניהול מיילים) כדי לשלוח גיבוי'; setSetting('backup_offsite_error', m0); return { error: m0 }; }
@@ -32,28 +38,24 @@ async function offsiteBackup({ force = false } = {}) {
     await db0.backup(tmp);
     const gz = zlib.gzipSync(fs.readFileSync(tmp), { level: 9 });
     if (gz.length > 20e6) throw new Error(`הגיבוי גדול מדי לשליחה (${Math.round(gz.length / 1e6)}MB)`);
-    const to = m === 'drive' ? '' : ownerEmail();
-    if (m !== 'drive' && !to) throw new Error('אין כתובת מייל לגיבוי – צריך להגדיר מייל למנהל או בהגדרות הגיבוי');
+    const to = ownerEmail();
+    if (!to) throw new Error('אין כתובת מייל לגיבוי – צריך להגדיר מייל למנהל או בהגדרות הגיבוי');
     const size = `${(gz.length / 1024 / 1024).toFixed(1)}MB`;
     const body = {
       secret: getSetting('gas_secret'), to,
-      subject: `גיבוי יומי – מערכת החזרות – ${t}`,
+      subject: `גיבוי ${FREQ_NAME[freq()]} – מערכת החזרות – ${t}`,
       body: `מצורף גיבוי מלא של המערכת מ-${t} (${size}).\nכדאי לשמור את המיילים האלה – אפשר לשחזר מהם הכל אם יקרה משהו לשרת.\n(הקובץ פתוח רק עם המערכת.)`,
       name: getSetting('email_from_name') || '',
       attachments: [{ name: `returns-${t}.db.gz`, type: 'application/gzip', data: gz.toString('base64') }],
-      ...(m === 'drive' || m === 'both' ? { drive: { folder: DRIVE_FOLDER, id: driveFolderId(), keep: Math.max(3, parseInt(getSetting('backup_keep') || '30', 10) || 30) } } : {}),
     };
     const r = await fetch(getSetting('gas_url'), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', body: JSON.stringify(body) });
     const I = require('./integrations');
     const txt = I.gasReply(await r.text());
     if (!r.ok || !/^ok/.test(txt)) throw new Error(I.gasError(r.status, txt));
-    // סקריפט ישן לא מכיר קבצים מצורפים / דרייב – צריך לעדכן אותו
-    if (!/^ok-v[45]$/.test(txt) && (m === 'drive' || m === 'both')) throw new Error('הסקריפט של Gmail ישן – צריך לעדכן אותו (ניהול מיילים ← הקוד המעודכן) כדי שישמור בדרייב');
+    // סקריפט ישן מאוד לא מכיר קבצים מצורפים
     if (!/^ok-v[345]$/.test(txt)) throw new Error('הסקריפט של Gmail ישן – המייל יצא בלי הקובץ. צריך לעדכן אותו (ניהול מיילים ← הקוד המעודכן)');
-    const acct = getSetting('gas_account') || 'החשבון המחובר';
-    setSetting('backup_offsite_note', I.gasNote() === 'fallback' && body.drive ? `החשבון ${acct} לא מצליח להיכנס לתיקייה שבקישור, לכן הגיבוי נשמר בתיקייה "${DRIVE_FOLDER}" בדרייב של ${acct}. כדי שיישמר בתיקייה שלך – לשתף אותה עם ${acct} כ"עורך".` : '');
     setSetting('backup_offsite_last', t); setSetting('backup_offsite_error', ''); setSetting('backup_offsite_size', size);
-    return { ok: true, size, to: to ? 'email' : '', drive: !!body.drive };
+    return { ok: true, size, to };
   } catch (e) {
     setSetting('backup_offsite_error', e.message);
     console.error('[offsite backup]', e.message);
@@ -97,7 +99,7 @@ async function check() {
   // 4. גיבוי מחוץ לשרת
   {
     const last = getSetting('backup_offsite_last') || '', err = getSetting('backup_offsite_error') || '';
-    const old = db.prepare("SELECT date('now','localtime','-3 day') d").get().d;
+    const old = db.prepare(`SELECT date('now','localtime','-${({ daily: 3, weekly: 10, monthly: 40 })[freq()]} day') d`).get().d;
     if (mode() === 'off') add('offsite', 'גיבוי מחוץ לשרת', 'off', 'כבוי');
     else if (err && (!last || last < today())) add('offsite', 'גיבוי מחוץ לשרת', 'bad', err);
     else if (!last || last < old) add('offsite', 'גיבוי מחוץ לשרת', 'warn', last ? `אחרון: ${last}` : 'עוד לא נשלח');
@@ -150,4 +152,4 @@ async function daily() {
 
 const last = () => { try { return JSON.parse(getSetting('health_last') || 'null'); } catch (_) { return null; } };
 
-module.exports = { driveFolderId, offsiteBackup, check, daily, last, DRIVE_FOLDER, ownerEmail };
+module.exports = { offsiteBackup, check, daily, last, ownerEmail, freq };
