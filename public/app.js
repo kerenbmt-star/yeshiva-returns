@@ -2921,12 +2921,12 @@ async function renderReports() {
       people.sort((a, b2) => a.name.localeCompare(b2.name, 'he'));
       const tot = (p, key) => p.rows.reduce((a2, r) => a2 + (r[key] || 0), 0);
       body = `${head}
-        <table class="rep-table rep-person"><thead><tr><th>שם</th><th>מזהה</th><th>טלפון</th><th>מוסד</th><th>מצב</th><th class="num">חזר</th><th class="num">הוסדר</th><th class="num">נשאר</th><th>התקדמות</th><th>מה נשאר / הוסדר ב</th><th>מטפל</th></tr></thead>
+        <table class="rep-table rep-person"><thead><tr><th>שם · מזהה · טלפון</th><th>מוסד</th><th>מצב</th><th class="num">חזר</th><th class="num">הוסדר</th><th class="num">נשאר</th><th>התקדמות</th><th>מה נשאר / הוסדר ב</th><th>מטפל</th></tr></thead>
         ${people.map((p) => { const span = p.rows.reduce((a2, r) => a2 + 1 + (showNotes && r.notes && r.notes.length ? 1 : 0), 0); return `<tbody class="rp-person">${p.rows.map((r, i) => `<tr>
-            ${i === 0 ? `<td rowspan="${span}" class="rp-name"><strong>${esc(p.name)}</strong>${p.rows.length > 1 ? `<div class="small muted">${p.rows.length} סוגים · נשאר ${money(tot(p, 'open_amt'))}</div>` : ''}</td><td rowspan="${span}">${esc(r.external_id || '')}</td><td rowspan="${span}" class="nowrap"><span class="ltr">${esc(r.phone1 || '')}</span></td>` : ''}
-            <td>${esc(r.source_name || '')}</td><td>${stBadge(r.state)}</td>
+            ${i === 0 ? `<td rowspan="${span}" class="rp-name"><strong>${esc(p.name)}</strong><div class="small muted">${esc(r.external_id || '')}${r.external_id && r.phone1 ? ' · ' : ''}<span class="ltr">${esc(r.phone1 || '')}</span></div>${p.rows.length > 1 ? `<div class="small muted">${p.rows.length} סוגים · נשאר ${money(tot(p, 'open_amt'))}</div>` : ''}</td>` : ''}
+            <td class="nowrap">${esc(r.source_name || '')}</td><td class="nowrap">${stBadge(r.state)}</td>
             <td class="num">${money(r.total)}<div class="small muted">${r.n} הוראות</div></td><td class="num ok-txt">${money(r.done_amt)}</td><td class="num">${r.open_amt ? `<strong>${money(r.open_amt)}</strong>` : '—'}</td>
-            <td class="nowrap">${pbarHtml(r.pct)}</td><td class="small">${r.state === 'done' ? (r.done_at ? fdate(String(r.done_at).slice(0, 10)) : '') : esc(r.open_items || '')}</td><td>${esc(r.worker || '—')}</td></tr>${notesRow(r, 8)}`).join('')}</tbody>`; }).join('') || '<tbody><tr><td colspan="11" class="muted">אין תיקים לפי הסינון</td></tr></tbody>'}</table>`;
+            <td class="nowrap">${pbarHtml(r.pct)}</td><td class="small">${r.state === 'done' ? (r.done_at ? fdate(String(r.done_at).slice(0, 10)) : '') : esc(r.open_items || '')}</td><td>${esc(r.worker || '—')}</td></tr>${notesRow(r, 8)}`).join('')}</tbody>`; }).join('') || '<tbody><tr><td colspan="9" class="muted">אין תיקים לפי הסינון</td></tr></tbody>'}</table>`;
     } else {
       const groups = ['done', 'partial', 'open', 'closed'].map((st) => [st, d.rows.filter((r) => r.state === st).sort((x, y) => String(x.full_name).localeCompare(String(y.full_name), 'he'))]).filter(([, l]) => l.length);
       body = `${head}

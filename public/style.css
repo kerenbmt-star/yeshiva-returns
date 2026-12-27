@@ -629,3 +629,13 @@ tr.rep-notes td div { margin: 1px 0; }
 .vsent.yes { background: #dcfce7; color: #166534; }
 .vsent.no { background: #f3f4f6; color: #6b7280; }
 .vsent.wait { background: #fef3c7; color: #92400e; }
+/* הדפסת דוחות: לא לשבור מילים באמצע, שם האדם בשורה אחת, הכרטיסים בשורה אחת */
+@media print {
+  .rep-table td { overflow-wrap: normal !important; word-break: keep-all; hyphens: none; }
+  .rep-person td.rp-name strong { white-space: nowrap; }
+  .rep-person td.rp-name { min-width: 30mm; }
+  .report .stat-row { grid-template-columns: repeat(auto-fit, minmax(22mm, 1fr)) !important; }
+  .report .stat .v { font-size: 10.5pt !important; }
+  .notice.err { display: none !important; }
+  .rep-st { font-size: 7pt; padding: 0 5px; }
+}
