@@ -457,7 +457,7 @@ html:not(.no-anim) .np { animation: npIn .18s ease-out; }
 .bd { white-space: normal; max-width: 260px; }
 .tsum { font-size: 12px; color: var(--muted); white-space: nowrap; margin-top: 1px; }
 /* תצוגה רחבה: מנצלים את רוחב המסך (במקום עמודה צרה באמצע) */
-main { max-width: min(93vw, 1640px); padding: 20px 24px; }
+main { max-width: none; padding: 18px 14px; } /* כמעט כל רוחב המסך, עם פס אפור דק בצדדים */
 main:has(.case-layout) { max-width: min(95vw, 1700px); }
 /* ---------- מחולל דוחות ---------- */
 .rep-gen .rep-types { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
