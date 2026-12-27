@@ -360,6 +360,8 @@ app.get('/api/cases/:id', (req, res) => {
   const sc = scope(req.user);
   const sibs = db.prepare(`${CASE_LIST_SQL} WHERE c.contact_id = ? AND ${sc.sql} ORDER BY CASE WHEN c.status IN ('resolved','unresolvable') THEN 1 ELSE 0 END, c.id`).all(c.contact_id, ...sc.params);
   const evStmt = db.prepare('SELECT e.*, i.filename, i.period_label FROM return_events e LEFT JOIN imports i ON i.id = e.import_id WHERE e.case_id = ? ORDER BY e.charge_date, e.id');
+  const vcStmt = db.prepare(`SELECT (SELECT v.status || '|' || v.created_at FROM voice_calls v WHERE ${VC_OF_CASE} ORDER BY v.id DESC LIMIT 1) last_voice, (SELECT COUNT(*) FROM voice_calls v WHERE ${VC_OF_CASE}) voice_count FROM cases c WHERE c.id = ?`);
+  for (const k of sibs) Object.assign(k, vcStmt.get(k.id) || {});
   const groups = sibs.map((k) => ({ case: k, events: k.id === c.id ? events : evStmt.all(k.id) }));
   const ids = sibs.map((k) => k.id);
   const allActions = ids.length > 1 ? db.prepare(`SELECT a.*, u.full_name user_name, s.name source_name FROM actions a LEFT JOIN users u ON u.id = a.user_id JOIN cases k ON k.id = a.case_id LEFT JOIN sources s ON s.id = k.source_id
@@ -568,8 +570,16 @@ function allowedOpenCases(user, contactId, selected, onlySelected = false) {
   const sc = scope(user);
   return MSG.unifiedCaseIds(contactId, selected, sc.sql, sc.params);
 }
-function queueManualFor(user, caseIds, waitFor = null, onlySelected = false) {
-  const res = { queued: 0, noPhone: 0, skipped: 0, closed: 0, unified: 0 };
+// מתי השיחה יוצאת: בתאריך ושעה שנבחרו, או אחרי "זמן חרטה" קצר (אפשר לבטל עד אז)
+function sendAtOf(body) {
+  const v = String((body || {}).send_at || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2})?/.test(v)) return v.length > 10 ? v.slice(0, 10) + ' ' + v.slice(11, 16) + ':00' : v + ' 09:00:00';
+  if ((body || {}).wait_for) return null; // אחרי שיחת חימום – יוצאת מיד אחריה
+  const m = numSetting('send_delay_minutes', 2, 0, 30);
+  return m ? db.prepare("SELECT datetime('now','localtime', ?) t").get(`+${m} minutes`).t : null;
+}
+function queueManualFor(user, caseIds, waitFor = null, onlySelected = false, sendAt = null) {
+  const res = { queued: 0, noPhone: 0, skipped: 0, closed: 0, unified: 0, ids: [], at: sendAt };
   const rows = caseIds.map((id) => db.prepare('SELECT id, contact_id, status FROM cases WHERE id = ?').get(id)).filter((c) => c && canSeeCase(user, c.id));
   const open = rows.filter((r) => ['new', 'in_progress', 'waiting'].includes(r.status));
   res.closed = rows.length - open.length;
@@ -577,8 +587,8 @@ function queueManualFor(user, caseIds, waitFor = null, onlySelected = false) {
   const groups = unified ? [...new Map(open.map((r) => [r.contact_id, null])).keys()].map((cid) => [cid, allowedOpenCases(user, cid, open.filter((x) => x.contact_id === cid).map((x) => x.id), onlySelected)])
     : open.map((r) => [r.contact_id, [r.id]]);
   for (const [cid, ids] of groups) {
-    const r = MSG.queueMessage(cid, { caseIds: ids, trigger: 'manual', userId: user.id, waitFor });
-    if (r.id) { res.queued++; if (r.count > 1) res.unified++; } else if (r.skipped === 'no_phone') res.noPhone++; else res.skipped++;
+    const r = MSG.queueMessage(cid, { caseIds: ids, trigger: 'manual', userId: user.id, waitFor, scheduledFor: sendAt });
+    if (r.id) { res.queued++; res.ids.push(r.id); if (r.count > 1) res.unified++; } else if (r.skipped === 'no_phone') res.noPhone++; else res.skipped++;
   }
   return res;
 }
@@ -591,10 +601,10 @@ app.post('/api/cases/:id/auto-call', (req, res) => {
   const phone = req.body.phone || c.phone1 || c.phone2 || c.phone3;
   if (!phone) return bad(res, 'אין מספר טלפון לאדם זה');
   const cs = db.prepare('SELECT contact_id FROM cases WHERE id = ?').get(id);
-  const r = MSG.queueMessage(cs.contact_id, { caseIds: allowedOpenCases(req.user, cs.contact_id, [id], !!req.body.only_selected), trigger: 'manual', userId: req.user.id, phone, waitFor: +req.body.wait_for || null });
+  const r = MSG.queueMessage(cs.contact_id, { caseIds: allowedOpenCases(req.user, cs.contact_id, [id], !!req.body.only_selected), trigger: 'manual', userId: req.user.id, phone, waitFor: +req.body.wait_for || null, scheduledFor: sendAtOf(req.body) });
   if (!r.id) return bad(res, { already_queued: 'כבר יש הודעה לאדם זה שממתינה לשליחה', nothing_open: 'אין הוראות פתוחות לאדם זה' }[r.skipped] || 'לא נשלח: ' + r.skipped);
   sendNow();
-  res.json({ ok: true, phoneStatus: integ.phoneStatus(), window: sendWindow(), unified: r.count > 1, count: r.count });
+  res.json({ ok: true, phoneStatus: integ.phoneStatus(), window: sendWindow(), unified: r.count > 1, count: r.count, ids: [r.id], at: callAt(r.id) });
 });
 
 
@@ -821,10 +831,10 @@ app.post('/api/people/:id/voice', P('send_voice'), (req, res) => {
   const pick = ((req.body || {}).case_ids || []).map(Number).filter((x) => all.includes(x));
   const ids = pick.length ? pick : MSG.unifiedCaseIds(+req.params.id, [], sc.sql, sc.params);
   if (!ids.length) return bad(res, 'אין לאדם זה הוראות פתוחות');
-  const r = MSG.queueMessage(+req.params.id, { caseIds: ids, trigger: 'manual', userId: req.user.id, waitFor: +(req.body || {}).wait_for || null });
+  const r = MSG.queueMessage(+req.params.id, { caseIds: ids, trigger: 'manual', userId: req.user.id, waitFor: +(req.body || {}).wait_for || null, scheduledFor: sendAtOf(req.body) });
   if (!r.id) return bad(res, { already_queued: 'כבר יש הודעה לאדם זה שממתינה לשליחה', nothing_open: 'אין הוראות פתוחות לאדם זה', no_phone: 'אין מספר טלפון לאדם זה' }[r.skipped] || 'לא נשלח: ' + r.skipped);
   sendNow();
-  res.json({ ok: true, count: r.count, window: sendWindow() });
+  res.json({ ok: true, count: r.count, window: sendWindow(), ids: [r.id], at: callAt(r.id) });
 });
 
 // ---------- ניהול מיילים: מסך אחד – מי מקבל, מתי, עיצוב ויומן ----------
@@ -1113,7 +1123,7 @@ app.get('/api/dashboard/admin', P('admin_dashboard'), (req, res) => {
 });
 
 // ---------- הודעות קוליות ----------
-const VOICE_SEL = `SELECT v.id, v.case_id, v.contact_id, v.phone, v.message_text, v.status, v.listen_status, v.listened_seconds, v.message_seconds, v.answered_at, v.digit_pressed, v.recording_url, v.local_file, v.transcript, v.transcript_status,
+const VOICE_SEL = `SELECT v.id, v.case_id, v.contact_id, v.phone, v.message_text, v.status, v.scheduled_for, v.listen_status, v.listened_seconds, v.message_seconds, v.answered_at, v.digit_pressed, v.recording_url, v.local_file, v.transcript, v.transcript_status,
     v.trigger, v.reminder_no, v.event_ids, v.case_ids, v.handled, v.error, v.created_at, v.updated_at, v.created_by, u.full_name sent_by,
     ct.full_name, ct.external_id, s.name source_name, c.source_id, c.assigned_user_id
   FROM voice_calls v JOIN cases c ON c.id = v.case_id JOIN contacts ct ON ct.id = c.contact_id LEFT JOIN sources s ON s.id = c.source_id LEFT JOIN users u ON u.id = v.created_by`;
@@ -1151,7 +1161,7 @@ app.post('/api/voice/import/:id', P('send_voice'), (req, res) => {
   res.json({ ok: true, ...r, phoneStatus: integ.phoneStatus(), window: sendWindow() });
 });
 app.post('/api/voice/cases', P('send_voice'), (req, res) => {
-  const r = queueManualFor(req.user, ((req.body || {}).case_ids || []).map(Number).filter(Boolean), +(req.body || {}).wait_for || null, !!(req.body || {}).only_selected);
+  const r = queueManualFor(req.user, ((req.body || {}).case_ids || []).map(Number).filter(Boolean), +(req.body || {}).wait_for || null, !!(req.body || {}).only_selected, sendAtOf(req.body));
   if (r.queued) sendNow();
   res.json({ ok: true, ...r, window: sendWindow() });
 });
@@ -1196,6 +1206,38 @@ app.post('/api/voice/:id/handled', P('voice'), (req, res) => {
   if (!canSeeCall(req.user, v)) return bad(res, 'לא נמצא', 404);
   db.prepare('UPDATE voice_calls SET handled = 1, updated_at = ? WHERE id = ?').run(now(), v.id);
   res.json({ ok: true });
+});
+const callAt = (id) => (db.prepare('SELECT scheduled_for FROM voice_calls WHERE id = ?').get(id) || {}).scheduled_for || null;
+// ביטול כמה שיחות שעוד לא יצאו (כפתור "ביטול" בהודעה שקופצת אחרי השליחה)
+app.post('/api/voice/cancel', P('send_voice'), (req, res) => {
+  let n = 0;
+  for (const id of ((req.body || {}).ids || []).map(Number).filter(Boolean)) {
+    const v = db.prepare('SELECT * FROM voice_calls WHERE id = ?').get(id);
+    if (!v || !canSeeCase(req.user, v.case_id)) continue;
+    n += db.prepare("UPDATE voice_calls SET status = 'cancelled', error = ?, updated_at = ? WHERE id = ? AND status = 'queued'").run(`בוטלה לפני היציאה ע"י ${req.user.full_name || ''}`, now(), id).changes;
+  }
+  res.json({ ok: true, cancelled: n });
+});
+// עריכת שיחה שעוד לא יצאה: הנוסח שיוקרא, ו/או מתי לשלוח
+app.patch('/api/voice/:id', P('send_voice'), (req, res) => {
+  const v = db.prepare('SELECT * FROM voice_calls WHERE id = ?').get(+req.params.id);
+  if (!v || !canSeeCase(req.user, v.case_id)) return bad(res, 'לא נמצא', 404);
+  if (v.status !== 'queued') return bad(res, 'השיחה כבר יצאה – אי אפשר לערוך אותה');
+  const b = req.body || {};
+  const ts = now();
+  if (b.text !== undefined) {
+    const t = String(b.text || '').replace(/\s+\n/g, '\n').trim();
+    if (t.length < 5) return bad(res, 'הנוסח קצר מדי');
+    db.prepare('UPDATE voice_calls SET message_text = ?, parts_json = ?, audio_file = NULL, updated_at = ? WHERE id = ?').run(t, JSON.stringify(MSG.toParts(t)), ts, v.id);
+  }
+  if (b.send_at !== undefined) {
+    const at = b.send_at ? sendAtOf({ send_at: b.send_at }) : null;
+    db.prepare('UPDATE voice_calls SET scheduled_for = ?, updated_at = ? WHERE id = ?').run(at, ts, v.id);
+  }
+  db.prepare("INSERT INTO actions (case_id, user_id, type, text, created_at) VALUES (?,?, 'auto_call', ?, ?)").run(v.case_id, req.user.id,
+    `השיחה שממתינה ליציאה נערכה${b.text !== undefined ? ' (נוסח חדש)' : ''}${b.send_at !== undefined ? ` · מועד שליחה: ${b.send_at ? String(sendAtOf({ send_at: b.send_at })).slice(0, 16) : 'מיד'}` : ''}`, ts);
+  if (b.send_at !== undefined && !b.send_at) sendNow();
+  res.json({ ok: true, at: callAt(v.id) });
 });
 app.delete('/api/voice/:id', P('send_voice'), (req, res) => {
   const v = db.prepare('SELECT * FROM voice_calls WHERE id = ?').get(+req.params.id);
@@ -1560,7 +1602,7 @@ app.get('/api/imports', (req, res) => {
 
 // ---------- הגדרות ----------
 const TEXT_KEYS = Object.keys(MSG.DEFAULTS);
-const SETTING_KEYS = [...TEXT_KEYS, 'retry_mode', 'unify_skip_in_progress', 'retry_after_days', 'retry_time', 'retry_skip_worker', 'ui_theme', 'ui_zoom', 'ui_anim', 'ui_icons', 'backup_offsite', 'backup_offsite_hour', 'backup_offsite_freq', 'backup_email', 'health_enabled', 'health_units_min', 'worker_updates_to', 'audit_keep_days', 'rep_style', 'rep_color', 'type_colors', 'sort_columns', 'call_ring_seconds', 'record_max_seconds', 'mail_vm_wait_minutes', 'popup_who', 'same_number_gap_minutes', 'unanswered_after_minutes', 'friday_stop_hour', 'work_days', 'outcome_no_answer_days', 'outcome_no_answer_tries', 'outcome_promised_check_days', 'outcome_waiting_after_days', 'outcome_method_check_days', 'outcome_cancel_days', 'backup_keep', 'push_enabled', 'popup_enabled', 'popup_sound', 'popup_seconds', 'popup_title', 'popup_text', 'voice_layout', 'mail_mute_until', 'mail_subject_voicemail', 'mail_design_voicemail', 'mail_design_worker', 'mail_design_admin', 'mail_design_contact', 'mail_style', 'mail_font', 'mail_font_size', 'mail_color', 'mail_bg', 'mail_header_title', 'mail_header_sub', 'mail_logo', 'mail_footer', 'mail_footer_note', 'mail_buttons', 'mail_test_mode', 'mail_daily_limit', 'mail_shabbat', 'mail_weekly_day', 'mail_weekly_excel', 'mail_worker_alert_days', 'mail_worker_alert_min', 'mail_contact_reminder_days', 'mail_contact_reminder_max', 'mail_contact_expiry_days', 'mail_morning', 'mail_nudge', 'mail_urgent', 'mail_stale', 'mail_new_case', 'mail_callback', 'mail_admin_daily', 'mail_weekly', 'mail_escalation', 'mail_worker_alert', 'mail_failures', 'mail_contact_return', 'mail_contact_reminder', 'mail_contact_expiry', 'mail_contact_return_subject', 'mail_contact_return_body', 'mail_contact_reminder_subject', 'mail_contact_reminder_body', 'mail_contact_expiry_subject', 'mail_contact_expiry_body', 'email_from_name', 'gas_url', 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
+const SETTING_KEYS = [...TEXT_KEYS, 'retry_mode', 'unify_skip_in_progress', 'retry_after_days', 'retry_time', 'retry_skip_worker', 'ui_theme', 'ui_zoom', 'ui_anim', 'ui_icons', 'backup_offsite', 'backup_offsite_hour', 'backup_offsite_freq', 'backup_email', 'health_enabled', 'health_units_min', 'worker_updates_to', 'audit_keep_days', 'rep_style', 'rep_color', 'type_colors', 'sort_columns', 'ivr_menu_order', 'send_delay_minutes', 'rep_notes', 'call_ring_seconds', 'record_max_seconds', 'mail_vm_wait_minutes', 'popup_who', 'same_number_gap_minutes', 'unanswered_after_minutes', 'friday_stop_hour', 'work_days', 'outcome_no_answer_days', 'outcome_no_answer_tries', 'outcome_promised_check_days', 'outcome_waiting_after_days', 'outcome_method_check_days', 'outcome_cancel_days', 'backup_keep', 'push_enabled', 'popup_enabled', 'popup_sound', 'popup_seconds', 'popup_title', 'popup_text', 'voice_layout', 'mail_mute_until', 'mail_subject_voicemail', 'mail_design_voicemail', 'mail_design_worker', 'mail_design_admin', 'mail_design_contact', 'mail_style', 'mail_font', 'mail_font_size', 'mail_color', 'mail_bg', 'mail_header_title', 'mail_header_sub', 'mail_logo', 'mail_footer', 'mail_footer_note', 'mail_buttons', 'mail_test_mode', 'mail_daily_limit', 'mail_shabbat', 'mail_weekly_day', 'mail_weekly_excel', 'mail_worker_alert_days', 'mail_worker_alert_min', 'mail_contact_reminder_days', 'mail_contact_reminder_max', 'mail_contact_expiry_days', 'mail_morning', 'mail_nudge', 'mail_urgent', 'mail_stale', 'mail_new_case', 'mail_callback', 'mail_admin_daily', 'mail_weekly', 'mail_escalation', 'mail_worker_alert', 'mail_failures', 'mail_contact_return', 'mail_contact_reminder', 'mail_contact_expiry', 'mail_contact_return_subject', 'mail_contact_return_body', 'mail_contact_reminder_subject', 'mail_contact_reminder_body', 'mail_contact_expiry_subject', 'mail_contact_expiry_body', 'email_from_name', 'gas_url', 'email_voicemail', 'import_dup_mode', 'import_deleted_mode', 'import_match_date', 'import_match_amount', 'import_match_item', 'import_match_reference', 'import_match_reason', 'import_match_status', 'import_match_method', 'send_mode', 'voice_days', 'voice_hour_start', 'voice_hour_end', 'monthly_enabled', 'monthly_day', 'expiry_enabled', 'expiry_days',
   'office_phone', 'part_pause', 'show_hebrew_dates', 'accent_color', 'admin_home', 'session_days', 'daily_call_limit', 'retry_unanswered_hours', 'retry_unanswered_max', 'min_days_between_auto', 'warm_check', 'callback_same_minutes', 'google_client_id', 'shabbat_stop_minutes', 'shabbat_resume', 'block_chol_hamoed', 'block_tisha_bav', 'tts_rate', 'tts_voice', 'google_tts_key', 'google_tts_voice', 'transcription_mode', 'stt_openai_key', 'stt_openai_model', 'tab_icons', 'yemot_system', 'yemot_password', 'yemot_template_id', 'yemot_ivr_path', 'yemot_caller_id', 'nedarim_target', 'email_provider', 'brevo_api_key', 'email_from_name', 'new_contact_days', 'escalate_days', 'morning_hour', 'nudge_hour', 'urgent_hours', 'org_name', 'stale_days', 'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_pass', 'smtp_from', 'phone_provider', 'phone_api_url', 'phone_api_key', 'phone_caller_id', 'phone_message'];
 app.get('/api/settings', auth.requireAdmin, (req, res) => {
   const out = {};
@@ -1887,6 +1929,8 @@ if (require.main === module) {
       H.daily().catch((e) => console.error('[health]', e.message));
       try { audit.cleanup(); } catch (e) { console.error('[audit cleanup]', e.message); } };
     setTimeout(hourly, 60e3); setInterval(hourly, 15 * 60e3);
+    // כל דקה: שיחות שהגיע המועד שלהן (אחרי זמן החרטה / בתאריך שנבחר) – יוצאות
+    setInterval(() => { try { if (db.prepare("SELECT 1 FROM voice_calls WHERE status = 'queued' AND scheduled_for IS NOT NULL AND scheduled_for <= datetime('now','localtime') LIMIT 1").get()) sendNow(); } catch (_) { /* */ } }, 60e3);
   });
 }
 module.exports = app;

@@ -25,13 +25,17 @@ function progress(sc, f) {
   const { w, p } = baseWhere(sc, f);
   if (f.from) { w.push('substr(c.created_at,1,10) >= ?'); p.push(f.from); }
   if (f.to) { w.push('substr(c.created_at,1,10) <= ?'); p.push(f.to); }
-  const rows = db.prepare(`SELECT c.id, c.status, ct.full_name, ct.external_id, ct.phone1, s.name source_name, u.full_name worker,
+  const rows = db.prepare(`SELECT c.id, c.contact_id, c.status, ct.full_name, ct.external_id, ct.phone1, s.name source_name, u.full_name worker,
       (SELECT COUNT(*) FROM return_events e WHERE e.case_id = c.id) n, (SELECT COALESCE(SUM(e.amount),0) FROM return_events e WHERE e.case_id = c.id) total,
       (SELECT COUNT(*) FROM return_events e WHERE e.case_id = c.id AND ${DONE_E}) done_n, (SELECT COALESCE(SUM(e.amount),0) FROM return_events e WHERE e.case_id = c.id AND ${DONE_E}) done_amt,
       (SELECT MAX(${DONE_AT}) FROM return_events e WHERE e.case_id = c.id AND ${DONE_E}) done_at,
       (SELECT GROUP_CONCAT(DISTINCT COALESCE(e.charge_item,'הוראת קבע')) FROM return_events e WHERE e.case_id = c.id AND NOT ${DONE_E}) open_items
     ${FROM} WHERE ${w.join(' AND ')}`).all(...p);
+  // הערות ותיעודי שיחה שהעובדים כתבו (3 האחרונים לכל תיק)
+  const noteQ = db.prepare(`SELECT a.text, a.created_at, u.full_name who FROM actions a LEFT JOIN users u ON u.id = a.user_id
+    WHERE a.case_id = ? AND a.user_id IS NOT NULL AND a.type IN ('note','call','call_no_answer','email','sms','meeting','payment_promise','payment') ORDER BY a.id DESC LIMIT 3`);
   for (const r of rows) {
+    r.notes = noteQ.all(r.id).map((x) => ({ at: String(x.created_at || '').slice(0, 10), who: x.who || '', text: String(x.text || '').trim() }));
     r.open_amt = r2(r.total - r.done_amt); r.pct = r.total ? Math.round((100 * r.done_amt) / r.total) : 0;
     r.state = r.status === 'unresolvable' ? 'closed' : r.done_n >= r.n && r.n ? 'done' : r.done_n ? 'partial' : 'open';
   }

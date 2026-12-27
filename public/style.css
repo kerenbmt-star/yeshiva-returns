@@ -602,3 +602,30 @@ th.sortable.sorted .sarr { opacity: 1; }
 .sort-note { font-size: 13px; color: var(--muted); padding: 6px 10px; }
 .linkbtn { border: 0; background: none; color: var(--primary); cursor: pointer; text-decoration: underline; font: inherit; padding: 0; }
 .sc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 16px; margin: 6px 0; }
+
+/* דוח התקדמות – מסודר לפי אדם, והערות העובדים */
+.rep-person tbody.rp-person { border-top: 2px solid var(--border); }
+.rep-person td.rp-name { vertical-align: top; background: var(--surface-2); }
+.rep-st { display: inline-block; font-size: 11.5px; padding: 1px 8px; border-radius: 999px; white-space: nowrap; background: var(--surface-2); }
+.rep-st.s-ok { background: #dcfce7; color: #166534; }
+.rep-st.s-part { background: #dbeafe; color: #1e40af; }
+.rep-st.s-open { background: #fee2e2; color: #991b1b; }
+.rep-st.s-closed { background: #e5e7eb; color: #374151; }
+body[data-rep="bw"] .rep-st { background: none; border: 1px solid #555; color: #111; }
+body[data-rep="calm"] .rep-st { background: none; border: 1px solid var(--border); color: var(--text); }
+tr.rep-notes td { font-size: 12px; color: var(--muted); padding-top: 0; border-top: 0; }
+tr.rep-notes td div { margin: 1px 0; }
+@media print { tr.rep-notes td { font-size: 7.5pt; } .rep-person tbody.rp-person { break-inside: avoid; } }
+
+/* ביטול שליחה אחרי לחיצה */
+.undo-bar { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); z-index: 1200; display: flex; align-items: center; gap: 12px;
+  background: #1f2937; color: #fff; padding: 10px 16px; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.25); max-width: 92vw; }
+.undo-bar .small { color: #d1d5db; }
+.undo-bar .btn:not(.danger) { background: #374151; color: #fff; border-color: #4b5563; }
+.queued-card { border-inline-start: 4px solid #f59e0b; }
+.send-when .row { gap: 10px; align-items: center; }
+/* מעקב צינתוק לכל סוג */
+.vsent { font-size: 11px; margin-inline-start: 4px; padding: 0 6px; border-radius: 999px; white-space: nowrap; }
+.vsent.yes { background: #dcfce7; color: #166534; }
+.vsent.no { background: #f3f4f6; color: #6b7280; }
+.vsent.wait { background: #fef3c7; color: #92400e; }

@@ -236,7 +236,7 @@ async function processYemot() {
   if (!inSendWindow()) return { processed: 0, skipped: 'outside_hours' };
   // שיחת חימום שלא יצאה תוך 4 דקות כבר לא רלוונטית – מבטלים (שלא יגיעו כמה צינתוקים מיותרים)
   db.prepare("UPDATE voice_calls SET status='cancelled', error='שיחת החימום לא יצאה בזמן', updated_at=? WHERE trigger='warmup' AND status='queued' AND julianday('now','localtime') - julianday(created_at) > 0.003").run(now());
-  const rows = db.prepare("SELECT * FROM voice_calls WHERE status = 'queued' AND (scheduled_for IS NULL OR scheduled_for <= date('now','localtime')) ORDER BY id LIMIT 300").all();
+  const rows = db.prepare("SELECT * FROM voice_calls WHERE status = 'queued' AND (scheduled_for IS NULL OR scheduled_for <= datetime('now','localtime')) ORDER BY id LIMIT 300").all();
   if (!rows.length) return { processed: 0 };
   // הודעה על החזרה – רק אם עדיין יש הוראה פתוחה (מי שהסדיר לא יקבל שיחה)
   const stillRelevant = (v) => {

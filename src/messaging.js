@@ -300,6 +300,8 @@ function buildMenu(sourceIds) {
       text: fill(cfg.office_option, { digit: d, institution: cfg.institution }),
       transfer: target.label ? `מעביר אותך ל${target.label}.` : fill(cfg.transfer_text, { institution: cfg.institution }) });
   }
+  // סדר ההקראה בתפריט: קודם השארת הודעה (ברירת מחדל) או קודם משרדי המוסד
+  if (setting('ivr_menu_order') === 'office_first') return [...opts.filter((o) => o.type !== 'record'), ...opts.filter((o) => o.type === 'record')];
   return opts;
 }
 // ניתוב לפי ימים ושעות: הכלל הראשון שמתאים לרגע הזה, אחרת טלפון המשרד

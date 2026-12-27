@@ -598,6 +598,13 @@ document.addEventListener('click', (e) => {
   loadTable();
 });
 function typeColor(r) { const i = state.sources.findIndex((x) => x.id === r.source_id); return TYPE_COLORS[(i < 0 ? 0 : i) % TYPE_COLORS.length]; }
+// מעקב לכל סוג: האם כבר יצאה הודעה קולית על התיק הזה
+function voiceSent(r) {
+  const [st, at] = String(r.last_voice || '').split('|');
+  if (!r.voice_count) return '<span class="vsent no" title="עוד לא נשלחה הודעה קולית על הסוג הזה">📵 לא נשלח</span>';
+  if (st === 'queued' || st === 'sending') return '<span class="vsent wait" title="הודעה ממתינה ליציאה">⏳ ממתין</span>';
+  return `<span class="vsent yes" title="${r.voice_count} הודעות קוליות על הסוג הזה · אחרונה ${at ? fdate(at.slice(0, 10)) : ''}">📞 נשלח${r.voice_count > 1 ? ' ×' + r.voice_count : ''}${at ? ' · ' + at.slice(8, 10) + '/' + at.slice(5, 7) : ''}</span>`;
+}
 function renderPersonTable(el, rows, t) {
   const people = [], byId = new Map();
   for (const r of rows) {
@@ -612,7 +619,7 @@ function renderPersonTable(el, rows, t) {
     last: (p) => p.cases.map((r) => r.last_action_at || '').sort().pop(), next: (p) => p.cases.map((r) => r.next_followup_date).filter(Boolean).sort()[0] || '' });
   const isSel = (p) => p.cases.every((r) => state.selected.has(r.id));
   const lastVoice = (p) => p.cases.filter((r) => r.voice_count).sort((a, b) => String(b.last_voice || '').split('|')[1]?.localeCompare(String(a.last_voice || '').split('|')[1] || '') || 0)[0];
-  const chip = (r) => `<button type="button" class="tchip2" style="--tc:${typeColor(r)}" data-chip="${r.id}" title="לחיצה: אפשרויות על ${esc(r.source_name || 'התיק')} בלבד"><i></i>${esc(r.source_name || srcLabel(r) || 'תיק')} <b>${r.source_kind === 'payment_methods' && !r.total_amount ? '' : money(caseOpenAmt(r))}</b>${badge(r.status)}<span class="caret">▾</span></button>`;
+  const chip = (r) => `<button type="button" class="tchip2" style="--tc:${typeColor(r)}" data-chip="${r.id}" title="לחיצה: אפשרויות על ${esc(r.source_name || 'התיק')} בלבד"><i></i>${esc(r.source_name || srcLabel(r) || 'תיק')} <b>${r.source_kind === 'payment_methods' && !r.total_amount ? '' : money(caseOpenAmt(r))}</b>${badge(r.status)}${voiceSent(r)}<span class="caret">▾</span></button>`;
   el.innerHTML = `${sortNote()}<table class="ptable"><thead><tr>
     <th style="width:32px"><input type="checkbox" id="selAll"></th>
     ${sortTh('name', 'שם מלא')}${sortTh('ext', 'מזהה איש קשר')}<th>טלפון</th>${sortTh('amt', 'סכום פתוח', 'num')}${sortTh('type', 'סוג <span class="muted small">(לחיצה על תגית = אפשרויות)</span>')}${sortTh('reason', 'סיבת החזרה')}${sortTh('voice', 'הודעה קולית')}${sortTh('who', 'מטפל אחראי')}${sortTh('last', 'טיפול אחרון')}${sortTh('next', 'מעקב הבא')}<th>פעולות</th>
@@ -699,15 +706,18 @@ function sendOneType(r, others) {
   const m = modal(`<h2>📞 צינתוק רק על ${esc(name)}</h2>
     <p><b>${esc(r.full_name || '')}</b> ישמע הודעה על <b>${esc(name)}</b> בלבד – ${money(caseOpenAmt(r))}.</p>
     ${others.length ? `<div class="notice info">לא יוזכרו בשיחה: ${others.map((x) => `${esc(x.source_name || 'תיק')} (${money(caseOpenAmt(x))})`).join(', ')}</div>` : ''}
+    ${sendWhenField()}
     <p class="small muted">עלות: עד יחידה אחת. השיחות יוצאות בימים א'–ה' 9:00–20:00; מחוץ לשעות – ביום העבודה הבא. מי שכבר מחכה לשיחה – ידולג.</p>
     <div class="modal-actions"><button class="btn primary" id="ok">אישור ושליחה</button><button class="btn" data-close>ביטול</button></div>`);
   m.querySelector('#ok').onclick = async (ev) => {
     ev.target.disabled = true;
     try {
-      const g = await warmGate({ case_ids: [r.id] }); if (!g) { ev.target.disabled = false; return; }
-      const x = await api('POST', '/api/voice/cases', { case_ids: [r.id], only_selected: true, ...g });
+      const when = sendWhenOf(m);
+      const g = when.send_at ? {} : await warmGate({ case_ids: [r.id] }); if (!g) { ev.target.disabled = false; return; }
+      const x = await api('POST', '/api/voice/cases', { case_ids: [r.id], only_selected: true, ...g, ...when });
       m.remove();
-      toast(x.queued ? `הצינתוק על ${name} – ${x.window.label}` : (x.noPhone ? 'אין טלפון לאדם הזה' : 'לא נשלח – כבר מחכה לו שיחה, או שהתיק סגור'), !x.queued);
+      if (x.queued) sentUndo(x, `הצינתוק על ${name} – ${x.window.label}`, loadTable);
+      else toast(x.noPhone ? 'אין טלפון לאדם הזה' : 'לא נשלח – כבר מחכה לו שיחה, או שהתיק סגור', true);
       loadTable();
     } catch (e) { ev.target.disabled = false; toast(e.message, true); }
   };
@@ -723,15 +733,17 @@ function renderBulk() {
       const m = modal(`<h2>שליחת הודעה קולית ל-${ids.length} תיקים</h2>
         <p>כל אחד ישמע את השם שלו, הסכום והסעיף, ואחר כך את התפריט: 1 השארת הודעה, 2 מעבר למשרדי הישיבה.</p>
         ${scopeChoice()}
+        ${sendWhenField()}
         <p class="small muted">עלות משוערת: עד ${ids.length} יחידות (0.1 למי שלא עונה, כיחידה למי שעונה). תיקים סגורים, תיקים בלי טלפון ומי שכבר מחכה לשיחה – ידולגו. השיחות יוצאות בימים א'–ה' 9:00–20:00.</p>
         <div class="modal-actions"><button class="btn primary" id="ok">אישור ושליחה</button><button class="btn" data-close>ביטול</button></div>`);
       m.querySelector('#ok').onclick = async (ev) => {
         ev.target.disabled = true;
         try {
-          const g = await warmGate({ case_ids: ids }); if (!g) return;
-          const r = await api('POST', '/api/voice/cases', { case_ids: ids, only_selected: m.querySelector('[name=vscope]:checked').value === 'only', ...g });
+          const when = sendWhenOf(m);
+          const g = when.send_at ? {} : await warmGate({ case_ids: ids }); if (!g) { ev.target.disabled = false; return; }
+          const r = await api('POST', '/api/voice/cases', { case_ids: ids, only_selected: m.querySelector('[name=vscope]:checked').value === 'only', ...g, ...when });
           m.remove(); state.selected.clear();
-          toast(`${r.queued} הודעות – ${r.window.label}${r.noPhone ? ` · ${r.noPhone} בלי טלפון` : ''}${r.skipped ? ` · ${r.skipped} דולגו` : ''}`);
+          sentUndo(r, `${r.queued} הודעות – ${r.window.label}${r.noPhone ? ` · ${r.noPhone} בלי טלפון` : ''}${r.skipped ? ` · ${r.skipped} דולגו` : ''}`, loadTable);
           loadTable();
         } catch (e) { ev.target.disabled = false; toast(e.message, true); }
       };
@@ -787,9 +799,9 @@ async function renderCase(id) {
   try { extra = ct.extra_json ? JSON.parse(ct.extra_json) : {}; } catch (_) { /* */ }
   $app.innerHTML = shell('cases', `
     <div class="page-head"><div><a href="#/cases" class="small">→ חזרה לרשימה</a><h1>${esc(ct.full_name || '(ללא שם)')} ${badge(c.status)}</h1>
-      ${multi ? `<div class="tchips">${groups.map((g) => `<a class="tchip ${g.case.id === c.id ? 'on' : ''}" href="#/case/${g.case.id}" style="--tc:${g.color}" title="${g.case.id === c.id ? 'התיק שבניהול כעת' : 'ניהול התיק הזה (סטטוס, מטפל, מעקב)'}"><i></i>${esc(tName(g.case))} ${badge(g.case.status)}${caseClosed(g.case) ? '' : ` <b>${money(caseOpenAmt(g.case))}</b>`}</a>`).join('')}</div>` : ''}
+      ${multi ? `<div class="tchips">${groups.map((g) => `<a class="tchip ${g.case.id === c.id ? 'on' : ''}" href="#/case/${g.case.id}" style="--tc:${g.color}" title="${g.case.id === c.id ? 'התיק שבניהול כעת' : 'ניהול התיק הזה (סטטוס, מטפל, מעקב)'}"><i></i>${esc(tName(g.case))} ${badge(g.case.status)}${caseClosed(g.case) ? '' : ` <b>${money(caseOpenAmt(g.case))}</b>`}${voiceSent(g.case)}</a>`).join('')}</div>` : ''}
       <p class="sub"><a href="#/person/${c.contact_id}">כרטיס האדם המלא (כל הסוגים)</a> • ${c.source_name ? `<strong>${esc(c.source_name)}</strong> • ` : ''}תיק מס' ${c.id} • מזהה איש קשר ${esc(ct.external_id)} • נפתח ${fdate(c.created_at)}</p></div>
-      ${closed ? '' : '<button class="btn primary" id="logCall">תיעוד שיחה</button>'}</div>
+      ${closed && !openGroups.length ? '' : '<button class="btn primary" id="logCall">תיעוד שיחה</button>'}</div>
     ${c.status === 'waiting' ? `<div class="notice info">התיק ממתין לחודש הבא. ב-${fdate(c.next_followup_date)} הוא יחזור אוטומטית לרשימת המעקב הפעילה.</div>` : ''}
     <div class="case-layout">
       <div>
@@ -936,7 +948,20 @@ async function renderCase(id) {
     const m = modal(`<h2>הוספת חיוב ידנית</h2>${eventFields()}<div class="modal-actions"><button class="btn primary" id="ok">שמירה</button><button class="btn" data-close>ביטול</button></div>`, 'wide');
     m.querySelector('#ok').onclick = async (ev) => { ev.target.disabled = true; try { await api('POST', `/api/cases/${c.id}/events`, formData(m)); m.remove(); toast('החיוב נוסף'); reload(); } catch (e) { ev.target.disabled = false; toast(e.message, true); } };
   };
-  const lc = document.getElementById('logCall'); if (lc) lc.onclick = () => outcomeDialog({ ...c, phone1: ct.phone1, phone2: ct.phone2, phone3: ct.phone3 }, reload);
+  const lc = document.getElementById('logCall'); if (lc) lc.onclick = () => {
+    const withPh = (k) => ({ ...k, full_name: ct.full_name, phone1: ct.phone1, phone2: ct.phone2, phone3: ct.phone3 });
+    if (openGroups.length < 2) return outcomeDialog(withPh(c), reload);
+    // לאדם כמה תיקים פתוחים: תיעוד על כל הסוגים יחד, או על סוג אחד
+    const m = modal(`<h2>תיעוד שיחה – על מה?</h2><div class="pick-list">
+      <button type="button" class="tchip2 big" data-lcall="all" style="--tc:#334155"><i></i>על כל הסוגים יחד <b>${money(openGroups.reduce((a, g) => a + caseOpenAmt(g.case), 0))}</b><span class="small muted">${openGroups.map((g) => esc(tName(g.case))).join(' + ')}</span></button>
+      ${openGroups.map((g) => `<button type="button" class="tchip2 big" style="--tc:${g.color}" data-lcall="${g.case.id}"><i></i>רק ${esc(tName(g.case))} <b>${money(caseOpenAmt(g.case))}</b>${badge(g.case.status)}</button>`).join('')}</div>
+      <div class="modal-actions"><button class="btn" data-close>ביטול</button></div>`);
+    m.querySelectorAll('[data-lcall]').forEach((b) => (b.onclick = () => {
+      m.remove();
+      if (b.dataset.lcall === 'all') outcomeDialog({ ...withPh(c), multiIds: openGroups.map((g) => g.case.id), multiNames: openGroups.map((g) => tName(g.case)), total_amount: null, _amt: openGroups.reduce((a, g) => a + caseOpenAmt(g.case), 0) }, reload);
+      else outcomeDialog(withPh(gOf(+b.dataset.lcall).case), reload);
+    }));
+  };
   document.getElementById('saveFu').onclick = async () => {
     try { await api('POST', `/api/cases/${id}/followup`, { followup_date: document.getElementById('fu').value || null }); toast('תאריך המעקב עודכן'); reload(); } catch (err) { toast(err.message, true); }
   };
@@ -948,16 +973,18 @@ async function renderCase(id) {
       <div class="notice warn" id="phSt">בודק סטטוס חיבור…</div>
       <div class="field"><label>מספר</label><select name="phone">${phones.map((p) => `<option>${esc(p)}</option>`).join('')}</select></div>
       ${openGroups.length > 1 ? scopeChoice(c.source_name) : ''}
+      ${sendWhenField()}
       <p class="small muted">האדם ישמע את נוסח ההודעה של סוג הקובץ, עם תפריט: 1 – תשלום בנדרים פלוס, 2 – השארת הודעה למזכירות, 3 – תזכורת טלפונית בעוד כמה ימים. השיחה יוצאת מיד (בימים א'–ה' בין 9:00 ל-20:00; מחוץ לשעות אלה – ביום העבודה הבא ב-9:00). עלות: יחידה אחת.</p>
       <div class="modal-actions"><button class="btn primary" id="ok">שליחה עכשיו</button><button class="btn" data-close>ביטול</button></div>`);
     api('GET', '/api/stats').then(() => {}); // שומר סשן
     m.querySelector('#phSt').textContent = 'שימו לב: חיוג אוטומטי פועל רק לאחר חיבור ספק חיוג במסך ההגדרות.';
     m.querySelector('#ok').onclick = async () => {
       try {
-        const g = await warmGate({ case_ids: [id] }); if (!g) return;
+        const when = sendWhenOf(m);
+        const g = when.send_at ? {} : await warmGate({ case_ids: [id] }); if (!g) return;
         const sc = m.querySelector('[name=vscope]:checked');
-        const r = await api('POST', `/api/cases/${id}/auto-call`, { phone: m.querySelector('[name=phone]').value, only_selected: !!sc && sc.value === 'only', ...g });
-        m.remove(); toast(r.phoneStatus.state === 'not_configured' ? 'שירות החיוג לא מחובר' : r.window.label); setTimeout(reload, 4000);
+        const r = await api('POST', `/api/cases/${id}/auto-call`, { phone: m.querySelector('[name=phone]').value, only_selected: !!sc && sc.value === 'only', ...g, ...when });
+        m.remove(); if (r.phoneStatus.state === 'not_configured') toast('שירות החיוג לא מחובר'); else sentUndo(r, r.window.label, reload); setTimeout(reload, 4000);
       } catch (err) { toast(err.message, true); }
     };
   };
@@ -1305,6 +1332,8 @@ async function renderSettings() {
       <div class="notice info">את כל מה שנאמר בטלפון (נוסחי ההודעות, התפריט, הפתיח) עורכים ב<a href="#/settings/voice"><b>🗣️ ניהול הודעות קוליות</b></a>.</div>
       <div class="grid2">
         ${inp('ivr_message_digit', 'הקשה להשארת הודעה', 'text', 'maxlength="1"')}
+        ${sel('ivr_menu_order', 'סדר התפריט בשיחה – מה מוקרא קודם', [['', 'קודם "להשארת הודעה", אחר כך "למשרדי הישיבה"'], ['office_first', 'קודם "למשרדי הישיבה", אחר כך "להשארת הודעה"']])}
+        ${sel('send_delay_minutes', 'זמן לביטול אחרי לחיצה על "שליחה" (השיחה מחכה ואפשר לבטל)', [['', '2 דקות (מומלץ)'], ['1', 'דקה אחת'], ['5', '5 דקות'], ['10', '10 דקות'], ['0', 'בלי המתנה – יוצאת מיד']])}
         ${sel('tts_rate', 'מהירות ההקראה בטלפון', [['-2', 'רגועה'], ['-1', 'קצת לאט (מומלץ)'], ['0', 'רגילה'], ['2', 'קצת מהירה'], ['3', 'מהירה'], ['5', 'מהירה מאוד'], ['7', 'הכי מהירה'], ['-4', 'איטית']])}
         <div class="notice info" style="margin:6px 0 10px"><strong>הקלטה מוכנה (מומלץ):</strong> עם מפתח של גוגל, ההודעה מוקלטת מראש ומתחילה <b>מיד כשעונים, ברצף</b>, בקול טבעי יותר.</div>
         <div class="grid2">${inp('google_tts_key', 'מפתח של Google (Text-to-Speech)', 'password', 'autocomplete="new-password"')}
@@ -1593,6 +1622,64 @@ async function renderSettings() {
 
 // לפני שליחה: אם יש בהודעה חלקים שימות עוד לא הקריאו – מציעים קודם שיחת חימום לטלפון שלי.
 // מחזיר {} לשליחה רגילה, { wait_for } לשליחה אחרי החימום, או null לביטול
+// ---------- מתי לשלוח + ביטול לפני יציאה ----------
+function sendWhenField() {
+  const d = new Date(Date.now() + 864e5); const pad = (x) => String(x).padStart(2, '0');
+  const def = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T10:00`;
+  return `<div class="field send-when"><label>מתי לשלוח?</label><div class="row">
+    <label class="check"><input type="radio" name="swhen" value="now" checked> עכשיו</label>
+    <label class="check"><input type="radio" name="swhen" value="later"> בתאריך ושעה:</label>
+    <input type="datetime-local" name="send_at" value="${def}" style="width:auto" onfocus="this.closest('.send-when').querySelector('[value=later]').checked=true"></div></div>`;
+}
+function sendWhenOf(m) {
+  const r = m.querySelector('[name=swhen]:checked');
+  if (!r || r.value === 'now') return {};
+  const v = m.querySelector('[name=send_at]').value;
+  if (!v) throw new Error('צריך לבחור תאריך ושעה לשליחה');
+  if (new Date(v) < new Date()) throw new Error('התאריך שנבחר כבר עבר');
+  return { send_at: v };
+}
+const fAt = (t) => (t ? `${fdate(String(t).slice(0, 10))} ${String(t).slice(11, 16)}` : '');
+// אחרי שליחה: הודעה עם כפתור "ביטול השליחה" – עד שהשיחה יוצאת
+function sentUndo(r, msg, after) {
+  const ids = (r && r.ids) || [];
+  if (!ids.length || !r.at) { toast(msg); return; }
+  document.getElementById('undoBar')?.remove();
+  const later = new Date(String(r.at).replace(' ', 'T')) - Date.now() > 31 * 60e3;
+  const bar = document.createElement('div');
+  bar.id = 'undoBar'; bar.className = 'undo-bar';
+  if (later) msg = String(msg).split(' – ')[0].split(' · ')[0] + ' – נקבע מועד';
+  bar.innerHTML = `<span>✅ ${esc(msg)}<br><span class="small">${later ? `תצא ב-${fAt(r.at)}` : `יוצאת בעוד רגע (${String(r.at).slice(11, 16)}) – עד אז אפשר לבטל`}</span></span>
+    <button type="button" class="btn sm danger" id="undoGo">✖ ביטול השליחה</button><button type="button" class="btn sm" id="undoX" title="סגירה">✓</button>`;
+  document.body.appendChild(bar);
+  const close = () => bar.remove();
+  bar.querySelector('#undoX').onclick = close;
+  setTimeout(close, later ? 15e3 : Math.min(120e3, Math.max(15e3, new Date(String(r.at).replace(' ', 'T')) - Date.now())));
+  bar.querySelector('#undoGo').onclick = async () => {
+    try { const x = await api('POST', '/api/voice/cancel', { ids }); close(); toast(x.cancelled ? (ids.length > 1 ? `בוטלו ${x.cancelled} שיחות` : 'השליחה בוטלה – השיחה לא תצא') : 'מאוחר מדי – השיחה כבר יצאה', !x.cancelled); after && after(); }
+    catch (e) { toast(e.message, true); }
+  };
+}
+// עריכת שיחה שממתינה ליציאה: הנוסח שיוקרא + מועד השליחה
+function editQueuedCall(v, done) {
+  const t = v.scheduled_for ? String(v.scheduled_for).replace(' ', 'T').slice(0, 16) : '';
+  const m = modal(`<h2>✏️ עריכת שיחה לפני יציאה – ${esc(v.full_name || v.phone || '')}</h2>
+    <div class="field"><label>מה יוקרא בשיחה (אפשר לשנות כל מילה)</label><textarea name="text" rows="7">${esc(v.message_text || '')}</textarea>
+      <div class="small muted">התפריט (השארת הודעה / מעבר למשרד) יוקרא אחרי הנוסח, כרגיל. סימן ⏸ = הפסקה קצרה.</div></div>
+    <div class="field"><label>מתי לשלוח</label><div class="row"><label class="check"><input type="radio" name="swhen" value="now" ${t ? '' : 'checked'}> כמה שיותר מהר</label>
+      <label class="check"><input type="radio" name="swhen" value="later" ${t ? 'checked' : ''}> בתאריך ושעה:</label><input type="datetime-local" name="send_at" value="${esc(t)}" style="width:auto"></div></div>
+    <div class="modal-actions"><button class="btn primary" id="ok">שמירה</button><button class="btn danger" id="vxc">ביטול השיחה</button><button class="btn" data-close>סגירה</button></div>`, 'wide');
+  m.querySelector('#ok').onclick = async (ev) => {
+    ev.target.disabled = true;
+    try {
+      const w = m.querySelector('[name=swhen]:checked').value, at = m.querySelector('[name=send_at]').value;
+      if (w === 'later' && !at) throw new Error('צריך לבחור תאריך ושעה');
+      const x = await api('PATCH', `/api/voice/${v.id}`, { text: m.querySelector('[name=text]').value, send_at: w === 'later' ? at : '' });
+      m.remove(); toast(x.at ? `נשמר · תצא ב-${fAt(x.at)}` : 'נשמר · יוצאת עכשיו'); done && done();
+    } catch (e) { ev.target.disabled = false; toast(e.message, true); }
+  };
+  m.querySelector('#vxc').onclick = async () => { if (!confirm('לבטל את השיחה? היא לא תצא.')) return; await api('DELETE', `/api/voice/${v.id}`); m.remove(); toast('השיחה בוטלה'); done && done(); };
+}
 async function warmGate(selector) {
   let chk; try { chk = await api('POST', '/api/voice/warm-check', selector); } catch (_) { return {}; }
   if (!chk.cold) return {};
@@ -2153,8 +2240,9 @@ const nextDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); retu
 // תיעוד שיחה: לחיצה על התוצאה, והמערכת קובעת את המעקב הבא
 function outcomeDialog(c, done) {
   const phones = [c.phone1, c.phone2, c.phone3].filter(Boolean);
+  const ids = c.multiIds || [c.id];
   const m = modal(`<h2>תיעוד שיחה – ${esc(c.full_name || '')}</h2>
-    <p class="small muted">${phones.map((p) => `<a class="ltr" href="tel:${esc(p)}">${esc(p)}</a>`).join(' · ') || 'אין טלפון'} · ${money(caseOpenAmt(c))}${c.source_name ? ' · ' + esc(c.source_name) : ''}</p>
+    <p class="small muted">${phones.map((p) => `<a class="ltr" href="tel:${esc(p)}">${esc(p)}</a>`).join(' · ') || 'אין טלפון'} · ${money(c.multiIds ? c._amt : caseOpenAmt(c))}${c.multiIds ? ' · <b>על כל הסוגים: ' + c.multiNames.map(esc).join(' + ') + '</b>' : c.source_name ? ' · ' + esc(c.source_name) : ''}</p>
     <div class="field"><label>מה הייתה תוצאת השיחה?</label><div class="row" id="oc">${Object.entries(OUTCOMES).map(([k, v]) => `<button type="button" class="btn sm" data-o="${k}">${v}</button>`).join('')}</div></div>
     <div id="ocX"></div>
     <div class="field"><label>הערה (לא חובה)</label><textarea name="text" placeholder="לדוגמה: דיברתי איתו, התחייב לשלם את כל החוב בחודש הבא."></textarea></div>
@@ -2176,8 +2264,9 @@ function outcomeDialog(c, done) {
   m.querySelector('#ok').onclick = async (ev) => {
     ev.target.disabled = true;
     try {
-      const r = await api('POST', `/api/cases/${c.id}/outcome`, { outcome: sel, ...formData(m) });
-      m.remove(); toast(r.followup ? `נשמר. מעקב הבא: ${fdate(r.followup)}` : 'נשמר'); done && done();
+      let r = {};
+      for (const cid of ids) r = await api('POST', `/api/cases/${cid}/outcome`, { outcome: sel, ...formData(m) });
+      m.remove(); toast((ids.length > 1 ? `נשמר על ${ids.length} הסוגים. ` : 'נשמר. ') + (r.followup ? `מעקב הבא: ${fdate(r.followup)}` : '')); done && done();
     } catch (e) { ev.target.disabled = false; toast(e.message, true); }
   };
 }
@@ -2362,6 +2451,18 @@ async function renderVoice() {
       </div>
     </div>
     ${connected ? `<div class="notice info">${esc(d.status.label)}</div>` : `<div class="notice warn"><strong>שירות החיוג עדיין לא מחובר.</strong> בקשות שליחה נשמרות בתור, אבל לא מתבצעת שום שיחה עד לחיבור ספק (למשל ימות המשיח).</div>`}
+    ${(() => {
+      const q = d.calls.filter((v) => v.status === 'queued' && v.trigger !== 'warmup');
+      if (!q.length) return '';
+      return `<div class="card queued-card" data-sec="queued"><h2>⏳ שיחות שממתינות ליציאה (${q.length})</h2>
+        <p class="small muted">עד שהשיחה יוצאת אפשר לערוך מה יוקרא בה, לשנות את מועד השליחה, או לבטל.</p>
+        <div class="table-wrap"><table><thead><tr><th>שם</th><th>טלפון</th><th>מתי תצא</th><th>מה יוקרא</th><th></th></tr></thead><tbody>
+        ${q.map((v) => `<tr><td><strong>${esc(v.full_name || '')}</strong></td><td class="nowrap"><span class="ltr">${esc(v.phone || '')}</span></td>
+          <td class="nowrap small">${v.scheduled_for ? fAt(v.scheduled_for.length > 10 ? v.scheduled_for : v.scheduled_for + ' 09:00') : 'בהקדם (בשעות השליחה)'}</td>
+          <td class="small"><div class="reasons">${esc(String(v.message_text || '').slice(0, 160))}${String(v.message_text || '').length > 160 ? '…' : ''}</div></td>
+          <td class="nowrap">${can('send_voice') ? `<button class="btn sm" data-vedit="${v.id}">✏️ עריכה / תאריך</button> <button class="btn sm danger" data-vx="${v.id}">ביטול</button>` : ''}</td></tr>`).join('')}
+        </tbody></table></div></div>`;
+    })()}
     ${unkOpen.length ? `<div class="card" data-sec="unknown"><h2>הודעות ממספרים שאין להם תיק (${unkOpen.length})</h2><div class="table-wrap"><table><thead><tr><th>מתי</th><th>טלפון</th><th>מוסד</th><th>תמלול</th><th>הקלטה</th><th></th></tr></thead><tbody>
       ${unkOpen.map((m) => `<tr data-src="${m.source_id || ''}" data-tr="unknown" data-h="${m.handled ? 1 : 0}"><td class="small nowrap">${fdate(m.created_at)}</td><td><span class="ltr">${esc(m.phone)}</span></td><td class="small">${esc(m.source_name || '—')}</td>
         <td class="small" style="max-width:320px">${transcriptCell(m, 'unknown')}</td>
@@ -2458,7 +2559,8 @@ async function renderVoice() {
   if (vb) vb.onclick = async () => { const sid = document.getElementById('vSrc').value; const g = await warmGate({ source_id: sid }); if (!g) return; try { const r = await api('POST', '/api/voice/bulk', { source_id: sid, ...g }); toast(`${r.queued} הודעות – ${r.window.label}`); setTimeout(renderVoice, 4000); } catch (e) { toast(e.message, true); } };
   document.querySelectorAll('[data-uh]').forEach((b) => b.addEventListener('click', async () => { await api('POST', `/api/voice/unknown/${b.dataset.uh}/handled`); renderVoice(); }));
   document.querySelectorAll('[data-vh]').forEach((b) => { if (!b.closest('#vlist')) b.addEventListener('click', async () => { await api('POST', `/api/voice/${b.dataset.vh}/handled`); renderVoice(); }); });
-  document.querySelectorAll('[data-vx]').forEach((b) => { if (!b.closest('#vlist')) b.addEventListener('click', async () => { await api('DELETE', `/api/voice/${b.dataset.vx}`); renderVoice(); }); });
+  document.querySelectorAll('[data-vx]').forEach((b) => { if (!b.closest('#vlist')) b.addEventListener('click', async () => { if (!confirm('לבטל את השיחה? היא לא תצא.')) return; await api('DELETE', `/api/voice/${b.dataset.vx}`); toast('השיחה בוטלה'); renderVoice(); }); });
+  document.querySelectorAll('[data-vedit]').forEach((b) => (b.onclick = () => editQueuedCall(d.calls.find((v) => v.id === +b.dataset.vedit), renderVoice)));
 }
 function transcriptCell(v, kind) {
   if (!can('listen_recordings')) return '';
@@ -2629,10 +2731,17 @@ async function renderPerson(id) {
   }));
   const ps = document.getElementById('pSend');
   if (ps) ps.addEventListener('click', async () => {
-    if (!confirm(`לשלוח ל${ct.full_name} הודעה קולית אחת על ${d.preview.count} הוראות?`)) return;
-    ps.disabled = true;
-    const g = await warmGate({ contact_id: id }); if (!g) { ps.disabled = false; return; }
-    try { const r = await api('POST', `/api/people/${id}/voice`, { ...g, case_ids: d.preview.caseIds }); toast(r.window ? r.window.label : 'ההודעה נשלחה'); renderPerson(id); } catch (e) { ps.disabled = false; }
+    const m = modal(`<h2>שליחת הודעה קולית ל${esc(ct.full_name || '')}</h2><p>הודעה אחת על ${d.preview.count} הוראות.</p>${sendWhenField()}
+      <div class="modal-actions"><button class="btn primary" id="ok">אישור ושליחה</button><button class="btn" data-close>ביטול</button></div>`);
+    m.querySelector('#ok').onclick = async (ev) => {
+      ev.target.disabled = true;
+      try {
+        const when = sendWhenOf(m);
+        const g = when.send_at ? {} : await warmGate({ contact_id: id }); if (!g) { ev.target.disabled = false; return; }
+        const r = await api('POST', `/api/people/${id}/voice`, { ...g, ...when, case_ids: d.preview.caseIds }); m.remove();
+        sentUndo(r, r.window ? r.window.label : 'ההודעה נשלחה', () => renderPerson(id)); renderPerson(id);
+      } catch (e) { ev.target.disabled = false; toast(e.message, true); }
+    };
   });
 }
 
@@ -2799,15 +2908,34 @@ async function renderReports() {
   let body = '';
   if (f.type === 'progress') {
     const k = d.kpi;
-    const groups = ['done', 'partial', 'open', 'closed'].map((st) => [st, d.rows.filter((r) => r.state === st)]).filter(([, l]) => l.length);
-    body = `${repHead('דוח התקדמות לפי תיקים', `${esc(srcName)} · תיקים שנפתחו: ${range(f.from, f.to)} · הופק ${fdate(d.generated_at)}`)}
+    const byPerson = (f.layout || 'person') === 'person', showNotes = f.notes !== '0';
+    const notesRow = (r, cols) => (showNotes && r.notes && r.notes.length ? `<tr class="rep-notes"><td colspan="${cols}">${r.notes.map((n) => `<div>📝 <b>${fdate(n.at)}${n.who ? ' · ' + esc(n.who) : ''}:</b> ${esc(n.text).replace(/\n/g, ' · ')}</div>`).join('')}</td></tr>` : '');
+    const stBadge = (st) => `<span class="rep-st ${STATE_HE[st][1]}">${STATE_HE[st][0]}</span>`;
+    const head = `${repHead('דוח התקדמות לפי תיקים', `${esc(srcName)} · תיקים שנפתחו: ${range(f.from, f.to)} · הופק ${fdate(d.generated_at)}`)}
       <div class="stat-row">${kpiBox(k.cases, 'תיקים')}${kpiBox(k.done, 'הושלמו לגמרי', 'st-ok')}${kpiBox(k.partial, 'הוסדרו חלקית', 'st-part')}${kpiBox(k.open, 'לא הוסדרו', 'st-open')}
-        ${kpiBox(money(k.done_amt), `הוסדר מתוך ${money(k.total)}`, 'st-ok')}${kpiBox(money(k.open_amt), 'עוד פתוח', 'st-open')}${kpiBox(k.pct + '%', 'מהסכום הוסדר')}</div>
+        ${kpiBox(money(k.done_amt), `הוסדר מתוך ${money(k.total)}`, 'st-ok')}${kpiBox(money(k.open_amt), 'עוד פתוח', 'st-open')}${kpiBox(k.pct + '%', 'מהסכום הוסדר')}</div>`;
+    if (byPerson) {
+      // כל אדם פעם אחת (לפי א׳–ב׳), ומתחתיו שורה לכל סוג
+      const people = [], idx = new Map();
+      for (const r of d.rows) { let p = idx.get(r.contact_id); if (!p) { p = { name: r.full_name || '', rows: [] }; idx.set(r.contact_id, p); people.push(p); } p.rows.push(r); }
+      people.sort((a, b2) => a.name.localeCompare(b2.name, 'he'));
+      const tot = (p, key) => p.rows.reduce((a2, r) => a2 + (r[key] || 0), 0);
+      body = `${head}
+        <table class="rep-table rep-person"><thead><tr><th>שם</th><th>מזהה</th><th>טלפון</th><th>מוסד</th><th>מצב</th><th class="num">חזר</th><th class="num">הוסדר</th><th class="num">נשאר</th><th>התקדמות</th><th>מה נשאר / הוסדר ב</th><th>מטפל</th></tr></thead>
+        ${people.map((p) => { const span = p.rows.reduce((a2, r) => a2 + 1 + (showNotes && r.notes && r.notes.length ? 1 : 0), 0); return `<tbody class="rp-person">${p.rows.map((r, i) => `<tr>
+            ${i === 0 ? `<td rowspan="${span}" class="rp-name"><strong>${esc(p.name)}</strong>${p.rows.length > 1 ? `<div class="small muted">${p.rows.length} סוגים · נשאר ${money(tot(p, 'open_amt'))}</div>` : ''}</td><td rowspan="${span}">${esc(r.external_id || '')}</td><td rowspan="${span}" class="nowrap"><span class="ltr">${esc(r.phone1 || '')}</span></td>` : ''}
+            <td>${esc(r.source_name || '')}</td><td>${stBadge(r.state)}</td>
+            <td class="num">${money(r.total)}<div class="small muted">${r.n} הוראות</div></td><td class="num ok-txt">${money(r.done_amt)}</td><td class="num">${r.open_amt ? `<strong>${money(r.open_amt)}</strong>` : '—'}</td>
+            <td class="nowrap">${pbarHtml(r.pct)}</td><td class="small">${r.state === 'done' ? (r.done_at ? fdate(String(r.done_at).slice(0, 10)) : '') : esc(r.open_items || '')}</td><td>${esc(r.worker || '—')}</td></tr>${notesRow(r, 8)}`).join('')}</tbody>`; }).join('') || '<tbody><tr><td colspan="11" class="muted">אין תיקים לפי הסינון</td></tr></tbody>'}</table>`;
+    } else {
+      const groups = ['done', 'partial', 'open', 'closed'].map((st) => [st, d.rows.filter((r) => r.state === st).sort((x, y) => String(x.full_name).localeCompare(String(y.full_name), 'he'))]).filter(([, l]) => l.length);
+      body = `${head}
       ${groups.map(([st, list]) => `<h2 class="rep-grp rg-${st}">${STATE_HE[st][0]} · ${list.length} תיקים · ${st === 'done' ? money(list.reduce((a, r) => a + r.done_amt, 0)) : `נשאר ${money(list.reduce((a, r) => a + r.open_amt, 0))}`}</h2>
         <table class="rep-table"><thead><tr><th>שם</th><th>מזהה</th><th>טלפון</th><th>מוסד</th><th class="num">חזר</th><th class="num">הוסדר</th><th class="num">נשאר</th><th>התקדמות</th><th>${st === 'done' ? 'הוסדר ב' : 'מה נשאר'}</th><th>מטפל</th></tr></thead><tbody>
         ${list.map((r) => `<tr><td><strong>${esc(r.full_name || '')}</strong></td><td>${esc(r.external_id || '')}</td><td class="nowrap"><span class="ltr">${esc(r.phone1 || '')}</span></td><td>${esc(r.source_name || '')}</td>
           <td class="num">${money(r.total)}<div class="small muted">${r.n} הוראות</div></td><td class="num ok-txt">${money(r.done_amt)}</td><td class="num">${r.open_amt ? `<strong>${money(r.open_amt)}</strong>` : '—'}</td>
-          <td class="nowrap">${pbarHtml(r.pct)}</td><td class="small">${st === 'done' ? (r.done_at ? fdate(String(r.done_at).slice(0, 10)) : '') : esc(r.open_items || '')}</td><td>${esc(r.worker || '—')}</td></tr>`).join('')}</tbody></table>`).join('') || '<div class="empty">אין תיקים לפי הסינון</div>'}`;
+          <td class="nowrap">${pbarHtml(r.pct)}</td><td class="small">${st === 'done' ? (r.done_at ? fdate(String(r.done_at).slice(0, 10)) : '') : esc(r.open_items || '')}</td><td>${esc(r.worker || '—')}</td></tr>${notesRow(r, 10)}`).join('')}</tbody></table>`).join('') || '<div class="empty">אין תיקים לפי הסינון</div>'}`;
+    }
   } else if (f.type === 'period') {
     const k = d.kpi, max = Math.max(1, ...d.days.map((x) => x.amt));
     body = `${repHead('דוח גבייה לתקופה', `${esc(srcName)} · מה הוסדר בין ${fdate(d.from)} ל-${fdate(d.to)} · הופק ${fdate(d.generated_at)}`)}
@@ -2842,7 +2970,9 @@ async function renderReports() {
       <div class="row rep-filters">
         <select id="rfSrc" class="inline-select"><option value="">כל המוסדות</option>${opt(state.sources.filter((x) => x.kind !== 'payment_methods').map((x) => [x.id, x.name]), f.source)}</select>
         <select id="rfW" class="inline-select"><option value="">כל העובדים</option>${opt(state.users.filter((u) => u.active).map((u) => [u.id, u.full_name]), f.worker)}</select>
-        ${f.type === 'progress' ? `<select id="rfSt" class="inline-select"><option value="">כל המצבים</option>${opt([['done', '✅ הושלם לגמרי'], ['partial', '🔵 הוסדר חלקית'], ['open', '🔴 לא הוסדר']], f.state)}</select>` : ''}
+        ${f.type === 'progress' ? `<select id="rfSt" class="inline-select"><option value="">כל המצבים</option>${opt([['done', '✅ הושלם לגמרי'], ['partial', '🔵 הוסדר חלקית'], ['open', '🔴 לא הוסדר']], f.state)}</select>
+          <select id="rfLay" class="inline-select" title="איך לסדר את הדוח">${opt([['person', '👤 מסודר לפי אדם (א׳–ב׳)'], ['state', '📊 מחולק לפי מצב']], f.layout || 'person')}</select>
+          <select id="rfNotes" class="inline-select" title="הערות ותיעודי שיחה של העובדים">${opt([['1', '📝 עם הערות העובדים'], ['0', 'בלי הערות']], f.notes === '0' ? '0' : '1')}</select>` : ''}
         ${f.type === 'monthly' ? `<label class="small" style="margin:0">חודש</label><input type="month" id="rfM" value="${esc(f.month || todayIso().slice(0, 7))}" style="width:auto">`
           : `<label class="small" style="margin:0">${f.type === 'progress' ? 'תיקים שנפתחו מ' : 'מתאריך'}</label><input type="date" id="rfFrom" value="${esc(f.from)}" style="width:auto"><label class="small" style="margin:0">עד</label><input type="date" id="rfTo" value="${esc(f.to)}" style="width:auto">
           <span class="rep-quick">${[['month', 'החודש'], ['prev', 'חודש שעבר'], ['week', '7 ימים'], ['all', 'הכל']].map(([k, l]) => `<button type="button" class="btn sm" data-rq="${k}">${l}</button>`).join('')}</span>`}
@@ -2857,7 +2987,7 @@ async function renderReports() {
   const go = () => renderReports();
   document.querySelectorAll('[data-rt]').forEach((b) => (b.onclick = () => { f.type = b.dataset.rt; go(); }));
   const bind = (id, k) => { const el = document.getElementById(id); if (el) el.onchange = () => { f[k] = el.value; go(); }; };
-  bind('rfSrc', 'source'); bind('rfW', 'worker'); bind('rfSt', 'state'); bind('rfFrom', 'from'); bind('rfTo', 'to'); bind('rfM', 'month');
+  bind('rfSrc', 'source'); bind('rfW', 'worker'); bind('rfSt', 'state'); bind('rfLay', 'layout'); bind('rfNotes', 'notes'); bind('rfFrom', 'from'); bind('rfTo', 'to'); bind('rfM', 'month');
   document.querySelectorAll('[data-rq]').forEach((b) => (b.onclick = () => {
     const t = new Date(), iso = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
     if (b.dataset.rq === 'month') { f.from = iso(new Date(t.getFullYear(), t.getMonth(), 1)); f.to = iso(t); }
