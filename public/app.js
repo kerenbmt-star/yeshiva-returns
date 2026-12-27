@@ -1972,13 +1972,14 @@ function handle(e) {
 
 // ---------- ניהול הודעות קוליות: כל נוסח במקום אחד, מסודר לפי סוג ----------
 const PH = {
+  'חודש': 'החודש העברי שבו חזרה ההוראה (למשל חשוון)', 'לפני': 'כמה זמן עבר מאז שחזרה (למשל: לפני חודשיים)',
   'שם': 'שם האדם', 'מוסד': 'שם המוסד', 'סכום': 'הסכום בשקלים', 'סעיף': 'סעיף החיוב', 'סיבה': 'סיבת ההחזרה', 'מספר': 'כמה הוראות (שתי / שלוש…)',
   'פירוט': 'רשימת כל ההוראות, שורה לכל סעיף', 'תוקף': 'חודש ושנה של פקיעת התוקף', 'הקשה': 'הספרה שמקישים', 'נושא': 'נושא ההודעה', 'כל אחת': '"של 270 שקלים כל אחת" כשהסכומים שווים', 'הפסקה': 'שקט של כשנייה במקום הזה',
 };
 const VOICE_GROUPS = [
   { title: '📞 הודעת החזרה', desc: 'ההודעה העיקרית – כשהוראת קבע חזרה.', items: [
-    { key: 'msg_single', label: 'כשחזרה הוראה אחת', ph: ['שם', 'מוסד', 'סכום', 'סעיף', 'סיבה'], src: true, multi: true },
-    { key: 'msg_multi', label: 'כשחזרו כמה הוראות לאותו אדם', ph: ['שם', 'מספר', 'סכום', 'פירוט'], src: true, multi: true },
+    { key: 'msg_single', label: 'כשחזרה הוראה אחת', ph: ['שם', 'מוסד', 'סכום', 'סעיף', 'סיבה', 'חודש', 'לפני'], src: true, multi: true },
+    { key: 'msg_multi', label: 'כשחזרו כמה הוראות לאותו אדם', ph: ['שם', 'מספר', 'סכום', 'פירוט', 'חודש', 'לפני'], src: true, multi: true },
     { key: 'line_return', label: 'כל שורה ב[פירוט]', ph: ['סעיף', 'סכום', 'סיבה'] },
     { key: 'line_return_multi', label: 'שורה ב[פירוט] כשאותו סעיף חזר כמה פעמים (למשל שני אחים)', ph: ['סעיף', 'מספר', 'כל אחת', 'סכום', 'סיבה'] },
   ] },
@@ -2030,9 +2031,10 @@ function extrasHtml(d) {
         <button type="button" class="btn sm" data-vmsrc="${x.id}">✏️ עריכה</button></div>`).join('')}
     </div>
     <div class="card"><h2>➕ תוספות לפי תנאי</h2>
+      <p class="small muted">אפשר לכתוב בתוספת: <b>[חודש]</b> = החודש שבו חזרה ההוראה (למשל "חשוון"), <b>[חודש לועזי]</b> (למשל "אוקטובר"), <b>[לפני]</b> = כמה זמן עבר (למשל "לפני חודשיים"). אפשר להשתמש בהם גם בנוסחי ההודעה הרגילים.</p>
       <p class="small muted">משפט שנוסף להודעה <b>רק</b> כשמתקיים תנאי. למשל: כשבהודעה יש גם החזרה של תרומות – להוסיף אחרי "נשמח שתסדיר את התשלום בהקדם" את "ותמשיך לקחת חלק בהחזקת המוסדות".</p>
       <div id="vmRules">${(d.rules || []).map((r, i) => ruleRow(r, i, srcOpts)).join('')}</div>
-      <div class="row"><button type="button" class="btn sm" id="vmAddRule">➕ הוספת תוספת</button><button type="button" class="btn sm primary" id="vmSaveRules">💾 שמירת התוספות</button></div>
+      <div class="row"><button type="button" class="btn sm" id="vmAddRule">➕ הוספת תוספת</button><button type="button" class="btn sm" id="vmAddOld">🕰️ תוספת להחזרה ישנה (לפני חודשיים ויותר)</button><button type="button" class="btn sm primary" id="vmSaveRules">💾 שמירת התוספות</button></div>
     </div>
     <div class="card"><h2>🔤 ראשי תיבות</h2>
       <p class="small muted">מה שכתוב בקובץ או בנוסח (משמאל) – יוקרא בטלפון במלואו (מימין). עובד גם עם אות לפני: "לת"ת" יוקרא "לתלמוד תורה".</p>
@@ -2043,9 +2045,10 @@ function extrasHtml(d) {
 const abbrRow = (a) => `<tr><td><input type="text" data-ab="0" value="${esc(a[0] || '')}" placeholder='שכ"ל'></td><td><input type="text" data-ab="1" value="${esc(a[1] || '')}" placeholder="שכר לימוד"></td><td><button type="button" class="btn sm danger" data-abdel>✕</button></td></tr>`;
 const ruleRow = (r, i, srcOpts) => `<div class="vm-rule card" style="padding:10px;margin-bottom:8px">
     <div class="grid3">
-      <div class="field"><label>כשבהודעה יש החזרה של</label><select data-rf="source_id">${srcOpts(r.source_id)}</select></div>
+      <div class="field"><label>כשבהודעה יש החזרה של</label><select data-rf="source_id"><option value="">כל מוסד</option>${srcOpts(r.source_id)}</select></div>
       <div class="field"><label>מתי</label><select data-rf="with_others"><option value="1" ${r.with_others ? 'selected' : ''}>רק כשיש גם החזרה ממוסד אחר</option><option value="0" ${r.with_others ? '' : 'selected'}>תמיד כשיש החזרה כזו</option></select></div>
-      <div class="field"><label>איפה להוסיף</label><select data-rf="where"><option value="after_request" ${r.where === 'after_request' || !r.where ? 'selected' : ''}>בהמשך משפט הבקשה ("נשמח שתסדיר...")</option><option value="before_thanks" ${r.where === 'before_thanks' ? 'selected' : ''}>משפט נפרד לפני "תודה רבה"</option><option value="end" ${r.where === 'end' ? 'selected' : ''}>בסוף ההודעה</option></select></div>
+      <div class="field"><label>ורק אם ההחזרה ישנה</label><select data-rf="min_age_days">${[['', 'לא משנה מתי חזרה'], ['25', 'חזרה לפני יותר מחודש'], ['55', 'חזרה לפני חודשיים ויותר'], ['85', 'חזרה לפני שלושה חודשים ויותר'], ['170', 'חזרה לפני חצי שנה ויותר']].map(([v, l]) => `<option value="${v}" ${String(r.min_age_days || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="field"><label>איפה להוסיף</label><select data-rf="where"><option value="after_request" ${r.where === 'after_request' || !r.where ? 'selected' : ''}>בהמשך משפט הבקשה ("נשמח שתסדיר...")</option><option value="after_return" ${r.where === 'after_return' ? 'selected' : ''}>מיד אחרי "הוראת הקבע לא כובדה"</option><option value="before_thanks" ${r.where === 'before_thanks' ? 'selected' : ''}>משפט נפרד לפני "תודה רבה"</option><option value="end" ${r.where === 'end' ? 'selected' : ''}>בסוף ההודעה</option></select></div>
     </div>
     <div class="row"><input type="text" data-rf="text" value="${esc(r.text || '')}" placeholder="ותמשיך לקחת חלק בהחזקת המוסדות" style="flex:1">
       <label class="check"><input type="checkbox" data-rf="enabled" ${r.enabled === false ? '' : 'checked'}> פעיל</label>
@@ -2058,11 +2061,13 @@ function bindExtras(d) {
     document.querySelectorAll('[data-abdel]').forEach((b) => (b.onclick = () => b.closest('tr').remove())); };
   bindDel();
   const don = d.sources.find((x) => /תרומ/.test(x.name));
+  document.getElementById('vmAddOld').onclick = () => { rulesBox.insertAdjacentHTML('beforeend', ruleRow({ source_id: '', min_age_days: 55, where: 'after_return', text: 'מדובר בהוראת הקבע מחודש [חודש], [לפני]' }, 0, srcOpts)); bindDel(); };
   document.getElementById('vmAddRule').onclick = () => { rulesBox.insertAdjacentHTML('beforeend', ruleRow({ source_id: don ? don.id : '', with_others: true, where: 'after_request', text: 'ותמשיך לקחת חלק בהחזקת המוסדות' }, 0, srcOpts)); bindDel(); };
   document.getElementById('vmAddAbbr').onclick = () => { document.getElementById('vmAbbr').insertAdjacentHTML('beforeend', abbrRow(['', ''])); bindDel(); };
   document.getElementById('vmSaveRules').onclick = async () => {
     const rules = [...rulesBox.querySelectorAll('.vm-rule')].map((el) => { const g = (k) => el.querySelector(`[data-rf="${k}"]`);
-      return { source_id: g('source_id').value, with_others: g('with_others').value === '1', where: g('where').value, text: g('text').value, enabled: g('enabled').checked }; });
+      return { source_id: g('source_id').value, with_others: g('with_others').value === '1', min_age_days: g('min_age_days').value, where: g('where').value, text: g('text').value, enabled: g('enabled').checked }; });
+    if (rules.some((r) => !r.source_id && !r.min_age_days && r.text.trim())) return toast('בתוספת ל"כל מוסד" צריך לבחור גם "ורק אם ההחזרה ישנה"', true);
     try { await api('PUT', '/api/voice-texts/extras', { rules }); toast('התוספות נשמרו'); } catch (e) { toast(e.message, true); }
   };
   document.getElementById('vmSaveAbbr').onclick = async () => {
