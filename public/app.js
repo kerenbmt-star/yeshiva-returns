@@ -655,7 +655,12 @@ function renderPersonTable(el, rows, t) {
   el.querySelectorAll('tr.clickable').forEach((tr) => tr.addEventListener('click', () => { location.hash = '#/case/' + tr.dataset.id; }));
   bindSort(el);
   el.querySelectorAll('[data-chip]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); chipMenu(b, rOf(b.dataset.chip), pOf(rOf(b.dataset.chip).contact_id)); }));
-  el.querySelectorAll('[data-pcall]').forEach((b) => b.addEventListener('click', () => { const p = pOf(b.dataset.pcall); pickCase(p.cases, 'על איזה סוג לתעד את השיחה?', (r) => outcomeDialog(r, loadTable)); }));
+  el.querySelectorAll('[data-pcall]').forEach((b) => b.addEventListener('click', () => {
+    const p = pOf(b.dataset.pcall); const open = p.cases.filter((r) => !caseClosed(r));
+    // כמה תיקים פתוחים – אפשר לתעד על כולם יחד או על סוג אחד
+    const all = open.length > 1 ? { label: 'על כל הסוגים יחד', go: () => outcomeDialog({ ...open[0], multiIds: open.map((r) => r.id), multiNames: open.map((r) => r.source_name || 'תיק'), _amt: open.reduce((a, r) => a + caseOpenAmt(r), 0) }, loadTable) } : null;
+    pickCase(p.cases, 'על איזה סוג לתעד את השיחה?', (r) => outcomeDialog(r, loadTable), all);
+  }));
   el.querySelectorAll('[data-passign]').forEach((b) => b.addEventListener('click', () => { const cs = pOf(b.dataset.passign).cases; const cur = [...new Set(cs.map((r) => r.assigned_user_id || ''))]; assignDialog(cs.map((r) => r.id), cur.length === 1 ? cur[0] : ''); }));
   const ids = (c) => c.value.split(',').map(Number);
   el.querySelectorAll('.psel').forEach((c) => c.addEventListener('change', () => { ids(c).forEach((i) => (c.checked ? state.selected.add(i) : state.selected.delete(i))); renderBulk(); }));
@@ -663,11 +668,13 @@ function renderPersonTable(el, rows, t) {
   renderBulk();
 }
 // בחירת סוג כשלאדם יש כמה תיקים (לאדם עם תיק אחד – ישר)
-function pickCase(cases, title, go) {
+function pickCase(cases, title, go, all = null) {
   if (cases.length === 1) return go(cases[0]);
-  const m = modal(`<h2>${esc(title)}</h2><div class="pick-list">${cases.map((r) => `<button type="button" class="tchip2 big" style="--tc:${typeColor(r)}" data-pk="${r.id}"><i></i>${esc(r.source_name || 'תיק')} <b>${money(caseOpenAmt(r))}</b>${badge(r.status)}</button>`).join('')}</div>
+  const m = modal(`<h2>${esc(title)}</h2><div class="pick-list">
+    ${all ? `<button type="button" class="tchip2 big" style="--tc:#334155" data-pk="all"><i></i>${esc(all.label)} <span class="small muted">${cases.filter((r) => !caseClosed(r)).map((r) => esc(r.source_name || 'תיק')).join(' + ')}</span></button>` : ''}
+    ${cases.map((r) => `<button type="button" class="tchip2 big" style="--tc:${typeColor(r)}" data-pk="${r.id}"><i></i>${all ? 'רק ' : ''}${esc(r.source_name || 'תיק')} <b>${money(caseOpenAmt(r))}</b>${badge(r.status)}</button>`).join('')}</div>
     <div class="modal-actions"><button class="btn" data-close>ביטול</button></div>`);
-  m.querySelectorAll('[data-pk]').forEach((b) => (b.onclick = () => { m.remove(); go(cases.find((r) => r.id === +b.dataset.pk)); }));
+  m.querySelectorAll('[data-pk]').forEach((b) => (b.onclick = () => { m.remove(); if (b.dataset.pk === 'all') all.go(); else go(cases.find((r) => r.id === +b.dataset.pk)); }));
 }
 // תפריט קטן שנפתח בלחיצה על תגית של סוג
 function chipMenu(anchor, r, p) {
