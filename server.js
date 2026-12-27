@@ -1007,7 +1007,7 @@ app.put('/api/voice-texts/extras', auth.requireAdmin, (req, res) => {
   const b = req.body || {};
   if (Array.isArray(b.abbr)) setSetting('tts_abbr', JSON.stringify(b.abbr.map((x) => [String(x[0] || '').trim().slice(0, 30), String(x[1] || '').trim().slice(0, 120)]).filter((x) => x[0] && x[1]).slice(0, 200)));
   if (Array.isArray(b.rules)) setSetting('msg_rules', JSON.stringify(b.rules.map((r) => ({ enabled: r.enabled !== false, source_id: +r.source_id || null, text: String(r.text || '').slice(0, 500),
-    where: ['after_request', 'after_return', 'before_thanks', 'end'].includes(r.where) ? r.where : 'after_request', with_others: !!r.with_others, min_age_days: Math.max(0, Math.min(999, +r.min_age_days || 0)) || null })).filter((r) => (r.source_id || r.min_age_days) && r.text.trim()).slice(0, 30)));
+    where: ['after_request', 'before_thanks', 'end'].includes(r.where) ? r.where : 'after_request', with_others: !!r.with_others })).filter((r) => r.source_id && r.text.trim()).slice(0, 30)));
   res.json({ ok: true });
 });
 app.put('/api/sources/:id/texts', auth.requireAdmin, (req, res) => {

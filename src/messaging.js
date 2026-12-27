@@ -68,8 +68,6 @@ function fill(tpl, vars) {
   if (!vars.amount) t = t.replace(/[,\s]*(על סך|בסך כולל של|בסך|של)\s*\[סכום\]/g, '');
   if (!vars.items) t = t.replace(/[,\s]*עבור\s*\[סעיף\]/g, '');
   if (!vars.reason) t = t.replace(/[,.\s]*סיבת ההחזרה:?\s*\[סיבה\]\.?/g, '.').replace(/[,\s]*סיבה:?\s*\[סיבה\]/g, '').replace(/\[סיבה\]/g, '');
-  if (!vars.month) t = t.replace(/[,\s]*(מחודש|מ|ב|של)?\s*\[חודש( לועזי)?\]/g, '').replace(/[,\s]*\[לפני\]/g, '');
-  t = t.replace(/\[חודש לועזי\]/g, vars.gmonth || '').replace(/\[חודש\]/g, vars.month || '').replace(/\[לפני\]/g, vars.ago || '');
   return t.replace(/\[שם\]/g, vars.name || '').replace(/\[סכום\]/g, vars.amount || '').replace(/\[סעיף\]/g, vars.items || '')
     .replace(/\[מספר\]/g, vars.count || '').replace(/\[מוסד\]/g, vars.institution || '').replace(/\[תוקף\]/g, vars.expiry || '')
     .replace(/\[הקשה\]/g, vars.digit || '').replace(/\[פירוט\]/g, vars.detail || '').replace(/\[סיבה\]/g, vars.reason || '').replace(/\[נושא\]/g, vars.topic || '').replace(/\[כל אחת\]/g, vars.each || '').replace(/\[הפסקה\]/g, ' ⏸ ').replace(/\s+/g, ' ').replace(/\s+([.,])/g, '$1').replace(/\.\.+/g, '.').trim();
@@ -160,35 +158,14 @@ function expandAbbr(text) {
 }
 // ---------- תוספות לפי תנאי: למשל כשבהודעה יש גם החזרה של תרומות – להוסיף משפט ----------
 function msgRules() { try { const j = JSON.parse(getSetting('msg_rules') || '[]'); return Array.isArray(j) ? j : []; } catch (_) { return []; } }
-// מתי חזרה ההוראה: חודש עברי / לועזי, וכמה זמן עבר ("לפני חודשיים") – לפי ההחזרה הישנה ביותר בהודעה
-const MONTHS_AGO = ['החודש', 'בחודש שעבר', 'לפני חודשיים', 'לפני שלושה חודשים', 'לפני ארבעה חודשים', 'לפני חמישה חודשים', 'לפני שישה חודשים', 'לפני שבעה חודשים', 'לפני שמונה חודשים', 'לפני תשעה חודשים', 'לפני עשרה חודשים', 'לפני אחד עשר חודשים'];
-function returnAge(evs) {
-  const ds = (evs || []).map((e) => String(e.charge_date || e.created_at || '').slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
-  if (!ds.length) return {};
-  const fmt = (d, o) => { try { return new Intl.DateTimeFormat(o, { month: 'long' }).format(new Date(d + 'T12:00:00')); } catch (_) { return ''; } };
-  const uniq = (arr) => [...new Set(arr.filter(Boolean))];
-  const months = uniq(ds.map((d) => fmt(d, 'he-u-ca-hebrew')));
-  const gmonths = uniq(ds.map((d) => fmt(d, 'he')));
-  const join = (a) => (a.length > 1 ? a.slice(0, -1).join(', ') + ' ו' + a[a.length - 1] : a[0] || '');
-  const o = new Date(ds[0] + 'T12:00:00'), n = new Date();
-  const m = (n.getFullYear() - o.getFullYear()) * 12 + n.getMonth() - o.getMonth();
-  return { month: join(months), gmonth: join(gmonths), ago: m >= 12 ? (m < 24 ? 'לפני יותר משנה' : 'לפני יותר משנתיים') : MONTHS_AGO[Math.max(0, m)], days: Math.floor((n - o) / 864e5) };
-}
 function applyRules(text, evs, kind) {
   if (kind !== 'returns') return text;
   const srcs = new Set(evs.map((e) => String(e.case_source || '')));
-  const age = returnAge(evs);
   for (const r of msgRules()) {
-    if (!r || r.enabled === false || !String(r.text || '').trim()) continue;
-    if (!r.source_id && !r.min_age_days) continue;
-    if (r.source_id && !srcs.has(String(r.source_id))) continue;
-    if (r.source_id && r.with_others && ![...srcs].some((x) => x && x !== String(r.source_id))) continue;
-    if (r.min_age_days && !(age.days >= +r.min_age_days)) continue;
-    const add = fill(String(r.text), age).trim();
-    if (r.where === 'after_return') {
-      const mm = text.match(/[^.]*(לא כובד|לא הושלם|לא עבר)[^.]*\./);
-      if (mm) { text = text.replace(mm[0], `${mm[0]} ${add.replace(/[.\s]*$/, '.')}`); continue; }
-    }
+    if (!r || r.enabled === false || !String(r.text || '').trim() || !r.source_id) continue;
+    if (!srcs.has(String(r.source_id))) continue;
+    if (r.with_others && ![...srcs].some((x) => x && x !== String(r.source_id))) continue;
+    const add = fill(String(r.text), {}).trim();
     if (r.where === 'end') { text = `${text.trim()} ${add.replace(/[.\s]*$/, '.')}`; continue; }
     if (r.where === 'before_thanks') { text = /תודה רבה/.test(text) ? text.replace(/תודה רבה/, `${add.replace(/[.\s]*$/, '.')} תודה רבה`) : `${text.trim()} ${add.replace(/[.\s]*$/, '.')}`; continue; }
     // ברירת מחדל: ממשיך את משפט הבקשה ("נשמח שתסדיר את התשלום בהקדם, ותמשיך לקחת חלק...")
@@ -238,7 +215,7 @@ function buildMessage(contactId, { caseIds = null, eventIds = null, trigger = 'm
     }).join(' ');
     const reason = [...new Set(evs.map((e) => cleanReason(e.reason)).filter(Boolean))].join(' ו');
     const exp = kind === 'expiry' ? (expiry || evs.map((e) => e.expiry).find(Boolean)) : expiry;
-    const vars = { reason, detail, name: ct.full_name, amount: total ? `${Math.round(total)} שקלים` : '', items, count: countWord(n), institution: institutions, expiry: spokenExpiry(exp), ...(kind === 'returns' ? returnAge(evs) : {}) };
+    const vars = { reason, detail, name: ct.full_name, amount: total ? `${Math.round(total)} שקלים` : '', items, count: countWord(n), institution: institutions, expiry: spokenExpiry(exp) };
     let tpl;
     if (kind === 'expiry') {
       // תוקף: לכל הוראה – הסעיף שלה והתאריך שלה
@@ -419,4 +396,4 @@ function warmupSamples(name) {
   if (pm) { add('תוקף אמצעי תשלום', [ev(pm, { amount: 0, expiry: '12/26' })]); add('אין אמצעי תשלום', [ev(pm, { amount: 0 })]); }
   return out;
 }
-module.exports = { returnAge, unifiedCaseIds, applyRules, expandAbbr, abbrList, ABBR_DEFAULTS, cacheSegments, warmupSamples, routingTarget, DEFAULTS, SOURCE_DEFAULTS, setting, sourceConfig, buildMessage, buildMenu, mainMenu, queueMessage, queueManual, openEvents, fill, toParts, phoneOf };
+module.exports = { unifiedCaseIds, applyRules, expandAbbr, abbrList, ABBR_DEFAULTS, cacheSegments, warmupSamples, routingTarget, DEFAULTS, SOURCE_DEFAULTS, setting, sourceConfig, buildMessage, buildMenu, mainMenu, queueMessage, queueManual, openEvents, fill, toParts, phoneOf };
