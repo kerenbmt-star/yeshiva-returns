@@ -639,3 +639,7 @@ tr.rep-notes td div { margin: 1px 0; }
   .notice.err { display: none !important; }
   .rep-st { font-size: 7pt; padding: 0 5px; }
 }
+/* רשימת התיקים לפי אדם: עמודת הסוג צמודה לתגיות (בלי רווח ריק), והרווח עובר לסיבת ההחזרה */
+.ptable td.chips { width: 1%; white-space: nowrap; min-width: 0; }
+.ptable td.chips .tchip2 { display: flex; width: max-content; margin-inline-start: 0; }
+.ptable .reasons { max-width: 320px; }
